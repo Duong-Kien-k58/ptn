@@ -1,20 +1,33 @@
+"""Lưu metadata raster trong PostGIS; dữ liệu ảnh được GeoServer phục vụ."""
+
 from django.db import models
 
 
-class RasterMetadata(models.Model):
+class RasterMetadata(models.Model):  # Model lưu thông tin mô tả raster
     """Thông tin raster đã được publish; GeoServer chỉ đảm nhiệm cung cấp WMS."""
 
-    name = models.CharField(max_length=63, unique=True)
-    title = models.CharField(max_length=150)
-    crs = models.CharField(max_length=64, blank=True)
-    bbox = models.JSONField(default=list)
-    width = models.PositiveIntegerField(null=True, blank=True)
-    height = models.PositiveIntegerField(null=True, blank=True)
-    source_filename = models.CharField(max_length=255, blank=True)
-    technical_metadata = models.JSONField(default=dict, blank=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
+    class PresentationType(models.TextChoices):
+        SATELLITE = "satellite", "Ảnh vệ tinh"
+        AERIAL = "aerial", "Ảnh hàng không"
+        DEM = "dem", "Dữ liệu DEM"
+        THEMATIC = "thematic", "Raster chuyên đề"
+
+    name = models.CharField(max_length=63, unique=True)  # Tên raster, không được trùng
+    title = models.CharField(max_length=150)  # Tên hiển thị của raster
+    crs = models.CharField(max_length=64, blank=True)  # Hệ tọa độ, ví dụ EPSG:4326
+    bbox = models.JSONField(default=list)  # Phạm vi không gian của raster
+    width = models.PositiveIntegerField(null=True, blank=True)  # Chiều rộng ảnh theo pixel
+    height = models.PositiveIntegerField(null=True, blank=True)  # Chiều cao ảnh theo pixel
+    source_filename = models.CharField(max_length=255, blank=True)  # Tên file raster gốc
+    presentation_type = models.CharField(
+        max_length=16,
+        choices=PresentationType.choices,
+        default=PresentationType.THEMATIC,
+    )  # Nhóm trình bày của raster trên giao diện
+    technical_metadata = models.JSONField(default=dict, blank=True)  # Thông tin kỹ thuật khác của raster
+    created_at = models.DateTimeField(auto_now_add=True)  # Thời gian tạo bản ghi
+    updated_at = models.DateTimeField(auto_now=True)  # Thời gian cập nhật gần nhất
 
     class Meta:
-        db_table = "raster_metadata"
-        ordering = ["title", "name"]
+        db_table = "raster_metadata"  # Tên bảng trong PostgreSQL
+        ordering = ["title", "name"]  # Sắp xếp mặc định theo title rồi name

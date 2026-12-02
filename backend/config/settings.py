@@ -1,62 +1,54 @@
+"""Cấu hình Django; đọc thông tin riêng của máy từ biến môi trường và .env."""
+
 import os
 from pathlib import Path
+
 from dotenv import load_dotenv
 
-
-BASE_DIR = Path(__file__).resolve().parent.parent #Thư mục backend
-PROJECT_DIR = BASE_DIR.parent #Thư mục ptn
+BASE_DIR = Path(__file__).resolve().parent.parent
+PROJECT_DIR = BASE_DIR.parent
 load_dotenv(PROJECT_DIR / ".env")
 
 
-def get_boolean_env(name, default=False):
-    """Đọc biến môi trường kiểu True/False một cách rõ ràng."""
+def env_bool(name, default=False):
+    """Đọc biến môi trường dạng bật/tắt, dùng giá trị mặc định nếu chưa cấu hình."""
     return os.getenv(name, str(default)).strip().lower() in {"1", "true", "yes", "on"}
 
 
-def get_list_env(name, default=""):
-    """Đọc danh sách giá trị phân tách bằng dấu phẩy từ biến môi trường."""
-    return [item.strip() for item in os.getenv(name, default).split(",") if item.strip()]
+def env_list(name, default=""):
+    """Tách danh sách bằng dấu phẩy, loại khoảng trắng và bỏ các mục rỗng."""
+    return [x.strip() for x in os.getenv(name, default).split(",") if x.strip()]
 
-
+# Bảo mật và địa chỉ được phép truy cập.
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY")
 if not SECRET_KEY:
-    raise RuntimeError(
-        "Thiếu DJANGO_SECRET_KEY. Hãy sao chép .env.example thành .env và điền khóa bảo mật."
-    )
+    raise RuntimeError("Thiếu DJANGO_SECRET_KEY trong file .env")
+DEBUG = env_bool("DJANGO_DEBUG", False)
+ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1")
 
-DEBUG = get_boolean_env("DJANGO_DEBUG", default=False)
-ALLOWED_HOSTS = get_list_env("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1")
-
-# Application definition
-
+# Ứng dụng và thứ tự xử lý request của Django.
 INSTALLED_APPS = [
-    'django.contrib.auth',
-    'django.contrib.contenttypes',
-    'django.contrib.sessions',
-    'django.contrib.staticfiles',
+    "django.contrib.auth",
+    "django.contrib.contenttypes",
+    "django.contrib.sessions",
+    "django.contrib.staticfiles",
     "corsheaders",
     "accounts",
     "layers",
 ]
-
 MIDDLEWARE = [
-    'django.middleware.security.SecurityMiddleware',
-    # Cho phép frontend ở cổng 5173 gọi API Django.
+    "django.middleware.security.SecurityMiddleware",
     "corsheaders.middleware.CorsMiddleware",
-    'django.contrib.sessions.middleware.SessionMiddleware',
-    'django.middleware.common.CommonMiddleware',
-    'django.middleware.csrf.CsrfViewMiddleware',
-    'django.contrib.auth.middleware.AuthenticationMiddleware',
-    'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    "django.contrib.sessions.middleware.SessionMiddleware",
+    "django.middleware.common.CommonMiddleware",
+    "django.middleware.csrf.CsrfViewMiddleware",
+    "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
+ROOT_URLCONF = "config.urls"
+WSGI_APPLICATION = "config.wsgi.application"
 
-ROOT_URLCONF = 'config.urls'
-
-WSGI_APPLICATION = 'config.wsgi.application'
-
-
-# Giai đoạn 1 dùng SQLite để backend chạy độc lập. Khi có POSTGRES_HOST ở
-# Giai đoạn 3, hệ thống tự chuyển sang PostgreSQL/PostGIS theo cấu hình .env.
+# Kết nối database; không khai báo thông tin đăng nhập trực tiếp trong mã nguồn.
 if os.getenv("POSTGRES_HOST"):
     DATABASES = {
         "default": {
@@ -76,7 +68,6 @@ else:
         }
     }
 
-
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
@@ -84,34 +75,20 @@ AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
 ]
 
-
-# Internationalization
-# https://docs.djangoproject.com/en/6.0/topics/i18n/
-
+# Ngôn ngữ, thời gian và giới hạn tệp tải lên.
 LANGUAGE_CODE = "vi"
-
 TIME_ZONE = "Asia/Ho_Chi_Minh"
-
 USE_I18N = True
-
 USE_TZ = True
-
-
-# Static files (CSS, JavaScript, Images)
-# https://docs.djangoproject.com/en/6.0/howto/static-files/
-
 STATIC_URL = "/static/"
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
-
-# Cho phép request GeoTIFF tối đa 512 MB; file lớn vẫn được Django ghi tạm ra đĩa.
-DATA_UPLOAD_MAX_MEMORY_SIZE = 512 * 1024 * 1024
+DATA_UPLOAD_MAX_MEMORY_SIZE = 1024 * 1024 * 1024
 FILE_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
 
-
-# Những địa chỉ frontend được phép gọi API khi lập trình trên máy cá nhân.
-CORS_ALLOWED_ORIGINS = get_list_env(
-    "CORS_ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"
+# CORS và CSRF dùng cùng danh sách frontend được tin cậy.
+CORS_ALLOWED_ORIGINS = env_list(
+    "CORS_ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173",
 )
 CORS_ALLOW_CREDENTIALS = True
 CSRF_TRUSTED_ORIGINS = CORS_ALLOWED_ORIGINS

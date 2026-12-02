@@ -1,8 +1,8 @@
-from django.http import JsonResponse
+"""API kiểm tra trạng thái hoạt động của backend PTN."""
 
-from .raster import delete_raster, list_rasters, save_raster, sync_raster_from_geoserver, update_raster_metadata
-from .vector import add_feature, delete_feature, edit_feature
+from django.http import JsonResponse
 
 
 def health(request):
+    """Báo Django đang đáp ứng; không kiểm tra kết nối PostGIS hoặc GeoServer."""
     return JsonResponse({"status": "ok", "service": "PTN WebGIS backend"})

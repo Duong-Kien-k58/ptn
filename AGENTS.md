@@ -1,5 +1,11 @@
 # PTN WebGIS - Quy tắc cho Codex
 
+## Skill của dự án
+- Khi xây dựng, sửa, kiểm tra hoặc tổ chức mã trong `ptn`, đọc và áp dụng `.agents/skills/gis-project-workflow/SKILL.md`.
+- Skill kế thừa quy trình làm việc từ `LapTrinhGis` và đã được điều chỉnh cho kiến trúc hiện tại của `ptn`.
+- Giữ quy tắc chốt phương án, duyệt file mới và dọn dữ liệu tạm của skill; không hỏi lại những việc người dùng đã cho phép trong yêu cầu hoặc phương án đã duyệt.
+- Khi có khác biệt, tuân theo thứ tự ưu tiên ở cuối file này và các chỉ dẫn cấp cao hơn.
+
 ## Phạm vi
 - Chỉ được tạo, sửa, đổi tên, di chuyển hoặc xóa file trong repository `ptn/`.
 - `../LapTrinhGis/` và `../Nghiên cứu/` chỉ được đọc để tham khảo, tuyệt đối không sửa.

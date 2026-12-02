@@ -1,11 +1,11 @@
 #!/usr/bin/env python
-"""Django's command-line utility for administrative tasks."""
+"""Điểm chạy các lệnh Django: check, migrate, test và runserver."""
 import os
 import sys
 
 
 def main():
-    """Run administrative tasks."""
+    """Nạp cấu hình PTN và chuyển tham số dòng lệnh cho Django thực thi."""
     os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings')
     try:
         from django.core.management import execute_from_command_line

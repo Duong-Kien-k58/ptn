@@ -10,19 +10,34 @@
     <div class="app">
       <!-- Header -->
       <header class="header">
-        <a class="brand" href="#map"><b>PTN</b><span><strong>PTN WebGIS</strong><small>Hệ thống thực hành GIS</small></span></a>
-        <div class="map-readout" aria-live="polite">
-          <span>WGS84: Vĩ độ: <output id="latitude-value">—</output>, Kinh độ: <output id="longitude-value">—</output></span>
-          <span>VN2000: X = <output id="vn2000-x-value">—</output>, Y = <output id="vn2000-y-value">—</output></span>
-          <div class="map-scale-row">
-            <span>Tỉ lệ: 1:<output id="map-scale-value">—</output></span>
-            <div class="projection-zone" aria-label="Múi chiếu tọa độ">
+        <a class="brand" href="#map"><b>PTN</b><span><strong>CÔNG NGHỆ ĐỊA HÌNH</strong><small>Hệ thống thực hành</small></span></a>
+        <form class="data-search" data-header-search role="search">
+          <span class="data-search-icon" aria-hidden="true">⌕</span>
+          <label class="sr-only" for="data-search-input">Tìm đối tượng dữ liệu</label>
+          <input id="data-search-input" data-search-input type="search" autocomplete="off"
+            placeholder="Tìm đối tượng theo tên, mã…" aria-controls="header-search-results" aria-expanded="false">
+          <button type="submit" data-search-button aria-label="Tìm đối tượng">Tìm</button>
+          <div id="header-search-results" class="data-search-results" data-search-result aria-label="Kết quả tìm đối tượng" hidden></div>
+        </form>
+        <section class="map-statistics" aria-label="Thống kê dữ liệu bản đồ" aria-live="polite">
+          <div title="Tổng số lớp vector và raster trong hệ thống"><span>Tổng lớp</span><strong data-stat-total>0</strong></div>
+          <div title="Tổng số lớp nghiệp vụ đang hiển thị"><span>Đang bật</span><strong data-stat-visible>0</strong></div>
+          <div title="Số lớp vector đang hiển thị"><span>Vector</span><strong data-stat-vector>0</strong></div>
+          <div title="Số lớp raster đang hiển thị"><span>Raster</span><strong data-stat-raster>0</strong></div>
+        </section>
+        <div class="map-readout" aria-label="Tọa độ con trỏ và múi chiếu">
+          <span class="coordinate-row"><b>WGS84</b><span>Vĩ độ <output id="latitude-value">—</output></span><span>Kinh độ <output id="longitude-value">—</output></span></span>
+          <span class="coordinate-row"><b>VN2000</b><span>X <output id="vn2000-x-value">—</output></span><span>Y <output id="vn2000-y-value">—</output></span></span>
+          <div class="projection-zone" aria-label="Múi chiếu tọa độ">
               <span>Múi chiếu:</span>
               <label title="Phù hợp bản đồ tỷ lệ lớn, giảm biến dạng trong phạm vi hẹp."><input type="radio" name="projection-zone" value="3"> 3°</label>
               <label title="Phù hợp bản đồ tỷ lệ nhỏ và phạm vi rộng."><input type="radio" name="projection-zone" value="6" checked> 6°</label>
-            </div>
           </div>
         </div>
+        <section class="map-scale-readout" aria-label="Tỷ lệ và thước tỷ lệ bản đồ">
+          <span>Tỷ lệ 1:<output id="map-scale-value">—</output></span>
+          <div id="header-scale-ruler" aria-label="Thước tỷ lệ"></div>
+        </section>
         <div class="header-actions">
           <button class="support-header-button" data-action="guide">
             <span>?</span><span>Hỗ trợ</span>
@@ -125,20 +140,24 @@
                 </button>
 
                 <button type="button" data-section="vector-point">
-                  <span>•</span><span>Dữ liệu điểm</span>
+                  <span>•</span><span>Trình bày lớp điểm</span>
                 </button>
 
                 <button type="button" data-section="vector-line">
-                  <span>╱</span><span>Dữ liệu đường</span>
+                  <span>╱</span><span>Trình bày lớp đường</span>
                 </button>
 
                 <button type="button" data-section="vector-polygon">
-                  <span>▱</span><span>Dữ liệu vùng</span>
+                  <span>▱</span><span>Trình bày lớp vùng</span>
                 </button>
 
                 <button type="button" data-section="vector-thematic">
-                  <span>◈</span><span>Bản đồ chuyên đề</span>
+                  <span>◈</span><span>Trình bày vector chuyên đề</span>
                 </button>
+                <button type="button" data-section="vector-show-point"><span>◉</span><span>Hiển thị lớp điểm</span></button>
+                <button type="button" data-section="vector-show-line"><span>◉</span><span>Hiển thị lớp đường</span></button>
+                <button type="button" data-section="vector-show-polygon"><span>◉</span><span>Hiển thị lớp vùng</span></button>
+                <button type="button" data-section="vector-show-thematic"><span>◉</span><span>Hiển thị vector chuyên đề</span></button>
               </div>
             </div>
 
@@ -160,20 +179,24 @@
                 </button>
 
                 <button type="button" data-section="raster-satellite">
-                  <span>◫</span><span>Ảnh vệ tinh</span>
+                  <span>◫</span><span>Trình bày ảnh vệ tinh</span>
                 </button>
 
                 <button type="button" data-section="raster-aerial">
-                  <span>▤</span><span>Ảnh hàng không</span>
+                  <span>▤</span><span>Trình bày ảnh hàng không</span>
                 </button>
 
                 <button type="button" data-section="raster-dem">
-                  <span>△</span><span>Dữ liệu DEM</span>
+                  <span>△</span><span>Trình bày DEM</span>
                 </button>
 
                 <button type="button" data-section="raster-thematic">
-                  <span>◈</span><span>Raster chuyên đề</span>
+                  <span>◈</span><span>Trình bày raster chuyên đề</span>
                 </button>
+                <button type="button" data-section="raster-show-satellite"><span>◉</span><span>Hiển thị ảnh vệ tinh</span></button>
+                <button type="button" data-section="raster-show-aerial"><span>◉</span><span>Hiển thị ảnh hàng không</span></button>
+                <button type="button" data-section="raster-show-dem"><span>◉</span><span>Hiển thị DEM</span></button>
+                <button type="button" data-section="raster-show-thematic"><span>◉</span><span>Hiển thị raster chuyên đề</span></button>
               </div>
             </div>
 
@@ -186,6 +209,8 @@
               </button>
 
               <div class="menu-children" hidden>
+                <button type="button" data-section="admin-users"><span>♙</span><span>Quản lý người dùng</span></button>
+
                 <button type="button" data-section="system-config">
                   <span>⚙</span><span>Cấu hình hệ thống</span>
                 </button>
@@ -216,12 +241,6 @@
               </div>
             </div>
 
-            <!-- HỖ TRỢ -->
-            <button type="button" class="support-button" data-section="support">
-              <span class="menu-icon">?</span>
-              <span class="menu-title">Hỗ trợ</span>
-            </button>
-
           </nav>
 
           <div class="sidebar-status">
@@ -242,7 +261,7 @@
         <aside class="tool-bar" aria-label="Công cụ bản đồ">
           <button data-action="zoom-in" title="Phóng to" aria-label="Phóng to">＋</button>
           <button data-action="zoom-out" title="Thu nhỏ" aria-label="Thu nhỏ">−</button>
-          <button data-action="home" title="Về phạm vi Việt Nam">⌂</button>
+          <button data-action="home" title="Về khung nhìn khởi động">⌂</button>
           <button data-tool-action="layers" title="Danh sách lớp">▤</button>
           <button data-tool-action="measure" title="Đo đạc">╱</button>
           <button data-tool-action="search" title="Tìm kiếm">⌕</button>

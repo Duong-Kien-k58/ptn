@@ -4,7 +4,7 @@
 
 # Python và Django
 backend/.venv/
-backend/__pycache__/
+__pycache__/
 backend/**/*.pyc
 backend/db.sqlite3
 
@@ -12,12 +12,15 @@ backend/db.sqlite3
 frontend/node_modules/
 frontend/dist/
 
-# Dữ liệu sao lưu cục bộ
-database/backups/
-
 # Hệ điều hành và trình soạn thảo
 .vscode/
 .DS_Store
 Thumbs.db
+
+# File tạm và bản sao của trình soạn thảo
+*.log
+*.tmp
+*.bak
+~$*
 
 backend/media/

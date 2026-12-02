@@ -1,10 +1,11 @@
+// Tìm vị trí WGS84 hoặc VN2000 và đặt điểm tạm trên bản đồ.
 import { fromLonLat, toLonLat } from 'ol/proj.js'
 import Feature from 'ol/Feature.js'
 import Point from 'ol/geom/Point.js'
 import VectorLayer from 'ol/layer/Vector.js'
 import VectorSource from 'ol/source/Vector.js'
 import { Circle as CircleStyle, Fill, Stroke, Style } from 'ol/style.js'
-import { createToolPanel } from './toolUtils.js'
+import { createToolPanel } from '../panelUtils.js'
 
 const PLACES = {
   'hà nội': [105.8342, 21.0278],
@@ -13,15 +14,18 @@ const PLACES = {
 }
 
 function parsePair(value) {
+  // Đọc hai số phân cách bằng dấu phẩy; trả null khi đầu vào không hợp lệ.
   const values = value.split(',').map((item) => Number(item.trim()))
   return values.length === 2 && values.every(Number.isFinite) ? values : null
 }
 
 function getProjectionZoneWidth() {
+  // Đọc lựa chọn múi chiếu 3° hoặc 6° trên header.
   return Number(document.querySelector('input[name="projection-zone"]:checked')?.value || 6)
 }
 
 function getCentralMeridian(longitude, zoneWidth) {
+  // Tính kinh tuyến trục theo kinh độ và độ rộng múi chiếu.
   return zoneWidth === 3
     ? Math.round(longitude / 3) * 3
     : (Math.floor((longitude + 180) / 6) + 1) * 6 - 183
@@ -29,6 +33,7 @@ function getCentralMeridian(longitude, zoneWidth) {
 
 // Đổi ngược tọa độ phẳng VN2000 (X Bắc, Y Đông) về WGS84 để định vị bản đồ.
 function fromVn2000(northing, easting, centralMeridian, zoneWidth) {
+  // Đổi ngược tọa độ phẳng về kinh/vĩ độ bằng phép chiếu hiện tại, không chuyển datum.
   const semiMajorAxis = 6378137
   const eccentricitySquared = 0.00669438
   const scaleFactor = zoneWidth === 3 ? 0.9999 : 0.9996
@@ -62,6 +67,7 @@ function fromVn2000(northing, easting, centralMeridian, zoneWidth) {
 }
 
 export function createSearchTool(map) {
+  // Tìm vị trí theo địa danh hoặc tọa độ WGS84/VN2000 và đặt điểm tạm.
   const temporaryPointSource = new VectorSource()
   const temporaryPointLayer = new VectorLayer({
     source: temporaryPointSource,
@@ -100,6 +106,7 @@ export function createSearchTool(map) {
   let mode = 'wgs84'
 
   function updateMode(nextMode) {
+    // Chuyển chế độ tọa độ và cập nhật nhãn, gợi ý cùng ô nhập.
     mode = nextMode
     const isWgs84 = mode === 'wgs84'
     modeButtons.forEach((button) => button.classList.toggle('active', button.dataset.coordinateMode === mode))
@@ -113,6 +120,7 @@ export function createSearchTool(map) {
   }
 
   function readWgs84(value) {
+    // Đọc địa danh được hỗ trợ hoặc cặp vĩ độ, kinh độ hợp lệ.
     const knownPlace = PLACES[value.toLocaleLowerCase('vi-VN')]
     if (knownPlace) return knownPlace
     const pair = parsePair(value)
@@ -122,6 +130,7 @@ export function createSearchTool(map) {
   }
 
   function readVn2000(value) {
+    // Đọc tọa độ Bắc/Đông và đổi về kinh/vĩ độ theo múi của khung nhìn.
     const pair = parsePair(value)
     if (!pair) return null
     const [northing, easting] = pair
@@ -135,6 +144,7 @@ export function createSearchTool(map) {
   }
 
   form.addEventListener('submit', (event) => {
+    // Khi gửi biểu mẫu: dừng thao tác hiện tại và xóa kết quả tạm của công cụ.
     event.preventDefault()
     const coordinates = mode === 'wgs84' ? readWgs84(input.value.trim()) : readVn2000(input.value.trim())
     if (!coordinates) {
@@ -154,10 +164,12 @@ export function createSearchTool(map) {
 
   return {
     open() {
+      // Mở chức năng tìm kiếm vị trí theo địa danh hoặc tọa độ và chuẩn bị trạng thái cần thiết.
       panel.classList.add('shown')
       input.focus()
     },
     close() {
+      // Đóng chức năng tìm kiếm vị trí theo địa danh hoặc tọa độ và dọn trạng thái tạm liên quan.
       panel.classList.remove('shown')
       temporaryPointSource.clear()
     },

@@ -1,3 +1,4 @@
+// Dùng chung: chọn/vẽ đối tượng, form thuộc tính và làm mới WMS.
 import Draw from 'ol/interaction/Draw.js'
 import Feature from 'ol/Feature.js'
 import GeoJSON from 'ol/format/GeoJSON.js'
@@ -7,9 +8,24 @@ import Point from 'ol/geom/Point.js'
 import VectorLayer from 'ol/layer/Vector.js'
 import VectorSource from 'ol/source/Vector.js'
 import { Circle as CircleStyle, Fill, Stroke, Style } from 'ol/style.js'
-import { GEOSERVER_CONFIG, MAP_LAYER_CONFIGS } from '../config/layers.js'
+import { GEOSERVER_CONFIG, MAP_LAYER_CONFIGS, loadVectorLayerMetadata, loadVectorFeatures, fetchWms, getEnabledMapLayers } from '../map/map.js'
 import { requestJson } from './apiClient.js'
-import { createToolPanel } from './toolUtils.js'
+import { createToolPanel, showToolPanel } from './panelUtils.js'
+
+function addVector({ layer, payload }) {
+  // Gửi thuộc tính và GeoJSON để Django thêm đối tượng.
+  return requestJson(`${GEOSERVER_CONFIG.backendUrl}/${layer.id}/add/`, { method: 'POST', body: JSON.stringify(payload) })
+}
+
+function editVector({ layer, featureId, payload }) {
+  // Gửi các thay đổi thuộc tính/hình học tới API sửa đối tượng.
+  return requestJson(`${GEOSERVER_CONFIG.backendUrl}/${layer.id}/${featureId}/edit/`, { method: 'PUT', body: JSON.stringify(payload) })
+}
+
+function deleteVector({ layer, featureId }) {
+  // Yêu cầu Django xóa đối tượng theo lớp và mã định danh.
+  return requestJson(`${GEOSERVER_CONFIG.backendUrl}/${layer.id}/${featureId}/delete/`, { method: 'DELETE' })
+}
 
 const geoJsonFormat = new GeoJSON()
 const SNAP_FEATURE_LIMIT = 5000
@@ -17,6 +33,7 @@ const FEATURE_INFO_LIMIT = 20
 
 // WFS chỉ dùng để đọc feature phục vụ chọn và bắt dính. CRUD đi qua Django API.
 function createWfsUrl(layer) {
+  // Dựng URL GetFeature để lấy đối tượng của lớp qua WFS.
   const url = new URL(GEOSERVER_CONFIG.wfsUrl, window.location.origin)
   url.search = new URLSearchParams({
     service: 'WFS',
@@ -31,6 +48,7 @@ function createWfsUrl(layer) {
 
 // GeoServer có thể trả gid, id, hoặc mã dạng "ptn:nenbien.12".
 function getFeatureId(feature) {
+  // Tìm mã số đối tượng từ thuộc tính hoặc định danh do GeoServer trả về.
   const possibleIds = [feature.get('gid'), feature.get('id'), feature.getId()]
 
   for (const value of possibleIds) {
@@ -48,6 +66,7 @@ function getFeatureId(feature) {
 }
 
 function closePolygonRing(ring) {
+  // Khép vòng polygon nếu tọa độ đầu và cuối chưa trùng nhau.
   if (!Array.isArray(ring) || ring.length < 3) {
     return ring
   }
@@ -65,6 +84,7 @@ function closePolygonRing(ring) {
 // OpenLayers thường tự đóng Polygon. Chuẩn hóa lại trước khi gửi Django để
 // GeoJSON hợp lệ ngay cả trong những trường hợp dữ liệu đặc biệt.
 function normalizePolygonGeometry(geometry) {
+  // Chuẩn hóa các vòng Polygon/MultiPolygon trước khi lưu.
   if (geometry?.type === 'Polygon') {
     return {
       ...geometry,
@@ -82,15 +102,8 @@ function normalizePolygonGeometry(geometry) {
   return geometry
 }
 
-// GeoServer GetFeatureInfo trả CRS ở cấp FeatureCollection, thường là CRS
-// hiện tại của bản đồ. Không được mặc định EPSG:4326 khi dữ liệu là EPSG:3857.
-function getFeatureInfoProjection(featureCollection, fallbackProjection) {
-  const crsName = featureCollection?.crs?.properties?.name
-  const matchedEpsg = String(crsName ?? '').match(/EPSG(?::|::)(\d+)$/i)
-  return matchedEpsg ? `EPSG:${matchedEpsg[1]}` : fallbackProjection
-}
-
 function createButton(label, className = '') {
+  // Tạo nút bấm với nhãn và lớp CSS được chỉ định.
   const button = document.createElement('button')
   button.type = 'button'
   button.className = className
@@ -99,8 +112,7 @@ function createButton(label, className = '') {
 }
 
 export function createCrudManager({ map }) {
-  // Chỉ cho phép CRUD các lớp được khai báo editable trong layers.js.
-  const editableLayers = MAP_LAYER_CONFIGS.filter((layer) => layer.editable)
+  // Quản lý chọn, vẽ, sửa hình học và gửi CRUD vector qua Django.
 
   // sketchSource hiển thị feature đang chọn/vẽ. snapSource chỉ chứa dữ liệu
   // để Snap bắt dính điểm, cạnh nên không được đưa thành một layer hiển thị.
@@ -156,6 +168,8 @@ export function createCrudManager({ map }) {
   const workspace = panel.querySelector('[data-crud-workspace]')
   const actionArea = panel.querySelector('[data-crud-actions]')
 
+  // Trạng thái phiên CRUD: chọn lớp → chọn/vẽ hình → sửa thuộc tính → lưu.
+  // Hình đang thao tác chỉ nằm trong sketchSource; PostGIS đổi sau khi API thành công.
   let currentAction = null
   let selectedFeature = null
   let selectedFeatureId = null
@@ -166,26 +180,34 @@ export function createCrudManager({ map }) {
   let isSelecting = false
   let snapFeaturesLoaded = false
   let snapLayerKey = ''
+  let snapVersion = 0
   let isSaving = false
   let openedFromTable = false
+  let metadataVersion = 0
+  let selectionVersion = 0
   let hiddenWmsFeature = null
 
+  // 1. Đọc lớp, hiển thị trạng thái và quản lý hình học tạm.
   function getCurrentLayer() {
-    return editableLayers.find((layer) => layer.id === layerSelect.value)
+    // Lấy cấu hình lớp đang được chọn trong biểu mẫu.
+    return getAvailableLayers().find((layer) => layer.id === layerSelect.value)
   }
 
   function setStatus(message, isError = false) {
+    // Hiển thị thông báo xử lý và đánh dấu lỗi khi cần.
     status.textContent = message
     status.classList.toggle('error', isError)
   }
 
   function setMapCursor(cursor = '') {
+    // Đổi con trỏ chuột theo thao tác đang thực hiện trên bản đồ.
     map.getTargetElement().style.cursor = cursor
   }
 
   // WMS là ảnh nên không tự dịch theo feature preview. Tạm ẩn riêng feature
   // đang sửa khỏi WMS để chỉ còn thấy vị trí mới do VectorLayer hiển thị.
   function hideSelectedFeatureFromWms() {
+    // Ẩn đối tượng đang sửa trên WMS để tránh trùng hình với bản vẽ tạm.
     restoreSelectedFeatureToWms()
     const layer = getCurrentLayer()
     if (!layer || selectedFeatureId === null) return
@@ -204,6 +226,7 @@ export function createCrudManager({ map }) {
   }
 
   function restoreSelectedFeatureToWms() {
+    // Khôi phục bộ lọc WMS sau khi kết thúc chỉnh sửa đối tượng.
     if (!hiddenWmsFeature) return
     hiddenWmsFeature.source.updateParams({
       CQL_FILTER: hiddenWmsFeature.originalFilter || 'INCLUDE',
@@ -213,6 +236,7 @@ export function createCrudManager({ map }) {
   }
 
   function getGeometryVertices(coordinates) {
+    // Duyệt cấu trúc tọa độ để lấy các đỉnh hình học.
     if (!Array.isArray(coordinates)) return []
     if (Number.isFinite(coordinates[0]) && Number.isFinite(coordinates[1])) {
       return [coordinates]
@@ -221,12 +245,14 @@ export function createCrudManager({ map }) {
   }
 
   function showEditVertices() {
+    // Hiển thị các đỉnh của đối tượng đang được chỉnh sửa.
     editVertexSource.clear()
     const geometry = selectedFeature?.getGeometry()
     if (!geometry) return
 
     const seen = new Set()
     getGeometryVertices(geometry.getCoordinates()).forEach((coordinate) => {
+      // Thêm đỉnh chưa trùng vào lớp đánh dấu đỉnh sửa.
       const key = `${coordinate[0]}:${coordinate[1]}`
       if (!seen.has(key)) {
         seen.add(key)
@@ -236,6 +262,7 @@ export function createCrudManager({ map }) {
   }
 
   function isNearEditableGeometry(pixel) {
+    // Kiểm tra vị trí chuột có đủ gần hình học để cho phép sửa hay không.
     const geometry = selectedFeature?.getGeometry()
     if (!geometry) return false
 
@@ -246,6 +273,7 @@ export function createCrudManager({ map }) {
   }
 
   function stopDrawing() {
+    // Gỡ các tương tác vẽ, sửa và bắt dính khỏi bản đồ.
     if (drawInteraction) {
       map.removeInteraction(drawInteraction)
     }
@@ -263,13 +291,14 @@ export function createCrudManager({ map }) {
   }
 
   function resetWorkspace() {
+    // Xóa trạng thái chọn/vẽ và khôi phục vùng thao tác CRUD.
+    selectionVersion += 1
     stopDrawing()
     restoreSelectedFeatureToWms()
     isSelecting = false
     isSaving = false
-    layerSelect.disabled = !getVisibleEditableLayers().length
-    isSaving = false
-    layerSelect.disabled = false
+    // Khi không còn lớp đang bật, giữ ô chọn lớp ở trạng thái khóa.
+    layerSelect.disabled = !getAvailableLayers().length
     selectedFeature = null
     selectedFeatureId = null
     replacementGeometry = null
@@ -281,16 +310,19 @@ export function createCrudManager({ map }) {
 
   // Tải nền bắt dính ngầm để người dùng có thể bấm bắt đầu vẽ ngay lập tức.
   async function loadSnapFeatures() {
-    const visibleLayers = getVisibleEditableLayers()
+    // Đọc WFS của các lớp có thể sửa để làm nguồn bắt dính.
+    const visibleLayers = getAvailableLayers()
     const visibleLayerKey = visibleLayers.map((layer) => layer.id).join(',')
     if (snapFeaturesLoaded && snapLayerKey === visibleLayerKey) {
       return snapSource.getFeatures().length
     }
 
     snapSource.clear()
+    const version = ++snapVersion
     const loadingResults = await Promise.allSettled(
       visibleLayers.map(async (layer) => {
-        const response = await fetch(createWfsUrl(layer))
+        // Tải và chuyển đối tượng WFS thành nguồn bắt dính.
+        const response = await fetch(createWfsUrl(layer), { cache: 'no-store' })
         if (!response.ok) {
           throw new Error(`WFS ${layer.id}: HTTP ${response.status}`)
         }
@@ -303,7 +335,9 @@ export function createCrudManager({ map }) {
       }),
     )
 
+    if (version !== snapVersion) return 0
     loadingResults.forEach((result) => {
+      // Chỉ thêm đối tượng từ những yêu cầu WFS đã thành công.
       if (result.status === 'fulfilled') {
         snapSource.addFeatures(result.value)
       }
@@ -314,11 +348,17 @@ export function createCrudManager({ map }) {
     return snapSource.getFeatures().length
   }
 
+  // 2. Vẽ mới hoặc thay hình học; chưa ghi vào database ở bước này.
   function startDrawing(mode) {
+    // Bật tương tác vẽ phù hợp với kiểu hình học và thao tác hiện tại.
     stopDrawing()
     const layer = getCurrentLayer()
     if (!layer) {
       setStatus('Hãy bật một lớp dữ liệu trước khi vẽ.', true)
+      return
+    }
+    if (!['Point', 'MultiPoint', 'LineString', 'Polygon'].includes(layer.type)) {
+      setStatus('GeoServer chưa cung cấp kiểu hình học cụ thể để vẽ lớp này.', true)
       return
     }
     if (mode === 'edit' && layer.type === 'Point') {
@@ -366,6 +406,7 @@ export function createCrudManager({ map }) {
     }
 
     drawInteraction.once('drawend', (event) => {
+      // Khi kết thúc vẽ: gỡ các tương tác vẽ, sửa và bắt dính khỏi bản đồ.
       stopDrawing()
 
       if (mode === 'add') {
@@ -388,12 +429,14 @@ export function createCrudManager({ map }) {
     })
   }
 
+  // 3. Tạo biểu mẫu thuộc tính và lựa chọn cách sửa.
   function createPropertyFields(layer, feature = null) {
+    // Dựng ô nhập cho các thuộc tính được phép chỉnh sửa của lớp.
     const fields = document.createElement('div')
     fields.className = 'crud-fields'
     fields.dataset.crudProperties = ''
 
-    layer.fields.forEach((field) => {
+    layer.fields.filter((field) => !['gid', 'id'].includes(field.id)).forEach((field) => {
       const label = document.createElement('label')
       label.textContent = field.label
 
@@ -409,14 +452,17 @@ export function createCrudManager({ map }) {
   }
 
   function readPropertiesFromForm() {
+    // Đọc các giá trị thuộc tính từ biểu mẫu chỉnh sửa.
     const properties = {}
     workspace.querySelectorAll('[data-crud-properties] input').forEach((input) => {
+      // Ghi giá trị từng ô nhập vào thuộc tính tương ứng.
       properties[input.name] = input.value
     })
     return properties
   }
 
   function renderPropertyForm() {
+    // Hiển thị biểu mẫu thuộc tính cùng nút lưu và hủy.
     const layer = getCurrentLayer()
     if (!layer) {
       workspace.replaceChildren()
@@ -433,6 +479,7 @@ export function createCrudManager({ map }) {
 
     const cancelButton = createButton('Hủy', 'secondary')
     cancelButton.addEventListener('click', () => {
+      // Khi nhấp chuột: xóa trạng thái chọn/vẽ và khôi phục vùng thao tác crud.
       resetWorkspace()
       setStatus('Đã hủy thao tác.')
     })
@@ -441,6 +488,7 @@ export function createCrudManager({ map }) {
   }
 
   function renderEditChoice() {
+    // Hiển thị lựa chọn sửa thuộc tính hoặc sửa hình học.
     const geometryActionLabel = getCurrentLayer()?.type === 'Point'
       ? 'Di chuyển điểm'
       : 'Sửa hình học'
@@ -454,10 +502,12 @@ export function createCrudManager({ map }) {
     actionArea.replaceChildren()
 
     workspace.querySelector('[data-crud-mode="attributes"]').addEventListener('click', () => {
+      // Khi nhấp chuột: hiển thị biểu mẫu thuộc tính cùng nút lưu và hủy.
       renderPropertyForm()
       setStatus('Chỉnh sửa thuộc tính rồi chọn “Lưu thay đổi”.')
     })
     workspace.querySelector('[data-crud-mode="geometry"]').addEventListener('click', () => {
+      // Khi nhấp chuột: bật tương tác sửa hình học cho đối tượng đã chọn.
       startGeometryEditing()
     })
   }
@@ -465,6 +515,7 @@ export function createCrudManager({ map }) {
   // Sửa hình học dùng trực tiếp feature đã chọn. Vì không tải WFS của tất cả
   // lớp, thao tác mở công cụ diễn ra ngay cả với dữ liệu lớn.
   function startGeometryEditing() {
+    // Bật tương tác sửa hình học cho đối tượng đã chọn.
     stopDrawing()
     const layer = getCurrentLayer()
     if (!layer) {
@@ -495,6 +546,7 @@ export function createCrudManager({ map }) {
     setMapCursor('default')
 
     modifyInteraction.on('modifyend', () => {
+      // Khi modifyend: hiển thị các đỉnh của đối tượng đang được chỉnh sửa.
       replacementGeometry = selectedFeature.getGeometry().clone()
       showEditVertices()
       setMapCursor('move')
@@ -508,6 +560,7 @@ export function createCrudManager({ map }) {
     saveButton.addEventListener('click', saveFeature)
     const cancelButton = createButton('Hủy', 'secondary')
     cancelButton.addEventListener('click', () => {
+      // Khi nhấp chuột: xóa trạng thái chọn/vẽ và khôi phục vùng thao tác crud.
       resetWorkspace()
       setStatus('Đã hủy thao tác.')
     })
@@ -523,6 +576,7 @@ export function createCrudManager({ map }) {
   }
 
   function startSelecting() {
+    // Chuyển sang chế độ nhấp bản đồ để chọn đối tượng.
     if (!getCurrentLayer()) {
       setStatus('Hãy bật một lớp dữ liệu trước khi chọn.', true)
       return
@@ -533,6 +587,7 @@ export function createCrudManager({ map }) {
   }
 
   function renderStartButtons() {
+    // Hiển thị nút bắt đầu thao tác và nút hủy theo chế độ CRUD.
     workspace.replaceChildren()
     actionArea.replaceChildren()
 
@@ -540,6 +595,7 @@ export function createCrudManager({ map }) {
     const startButton = createButton(startLabel)
     startButton.disabled = !getCurrentLayer()
     startButton.addEventListener('click', () => {
+      // Bắt đầu vẽ mới hoặc chọn đối tượng theo chế độ CRUD.
       if (currentAction === 'add') {
         startDrawing('add')
       } else {
@@ -549,15 +605,19 @@ export function createCrudManager({ map }) {
 
     const cancelButton = createButton('Hủy', 'secondary')
     cancelButton.addEventListener('click', () => {
+      // Khi nhấp chuột: xóa trạng thái chọn/vẽ và khôi phục vùng thao tác crud.
       resetWorkspace()
       panel.classList.remove('shown')
     })
     actionArea.append(startButton, cancelButton)
   }
 
+  // 4. Đồng bộ các lớp đang bật và chọn đối tượng từ bản đồ.
   function getMapLayerEntries() {
+    // Duyệt cây lớp, kèm trạng thái hiển thị kế thừa từ nhóm cha.
     const entries = []
     function collect(layer, parentVisible = true) {
+      // Duyệt lớp hiện tại và các lớp con để thu thập danh sách.
       const isVisible = parentVisible && layer.getVisible()
       const childLayers = layer.getLayers?.()
       if (childLayers) {
@@ -571,19 +631,17 @@ export function createCrudManager({ map }) {
     return entries
   }
 
-  function getAllMapLayers() {
-    return getMapLayerEntries().map(({ layer }) => layer)
-  }
-
-  function getVisibleEditableLayers() {
-    const mapLayers = getMapLayerEntries()
-    return editableLayers.filter((config) => mapLayers.some(({ layer, isVisible }) => {
-      return layer.get('configId') === config.id && isVisible
+  function getAvailableLayers() {
+    // Mở từ bảng hay bản đồ đều yêu cầu lớp và nhóm cha đang bật.
+    const mapLayers = getEnabledMapLayers(map)
+    return MAP_LAYER_CONFIGS.filter((config) => mapLayers.some((layer) => {
+      return layer.get('configId') === config.id
     }))
   }
 
   function refreshLayerOptions(preferredLayerId = layerSelect.value) {
-    const visibleLayers = getVisibleEditableLayers()
+    // Cập nhật danh sách lớp có thể chọn và giữ lựa chọn hợp lệ.
+    const visibleLayers = getAvailableLayers()
     layerSelect.replaceChildren()
 
     if (!visibleLayers.length) {
@@ -598,7 +656,7 @@ export function createCrudManager({ map }) {
     visibleLayers.forEach((layer) => {
       const option = document.createElement('option')
       option.value = layer.id
-      option.textContent = `${layer.title} (${layer.type})`
+      option.textContent = layer.type ? `${layer.title} (${layer.type})` : layer.title
       layerSelect.appendChild(option)
     })
     layerSelect.disabled = isSaving
@@ -608,26 +666,23 @@ export function createCrudManager({ map }) {
     return true
   }
 
-  function getAllMapLayerNodes() {
-    const nodes = []
-    function collect(layer) {
-      nodes.push(layer)
-      layer.getLayers?.().forEach(collect)
-    }
-    map.getLayers().forEach(collect)
-    return nodes
-  }
-
-  function syncLayersAfterVisibilityChange() {
+  async function syncLayersAfterVisibilityChange() {
+    // Đồng bộ phiên CRUD khi lớp hoặc nhóm bị bật/tắt.
+    snapVersion += 1
+    snapFeaturesLoaded = false
+    snapLayerKey = ''
+    snapSource.clear()
     const activeLayerId = layerSelect.value
-    const activeLayerStillVisible = getVisibleEditableLayers().some((layer) => layer.id === activeLayerId)
+    const activeLayerStillVisible = getAvailableLayers().some((layer) => layer.id === activeLayerId)
     refreshLayerOptions(activeLayerId)
 
     if (!panel.classList.contains('shown') || !currentAction || activeLayerStillVisible) {
+      if (activeLayerStillVisible && (drawInteraction || modifyInteraction)) loadSnapFeatures()
       return
     }
 
     resetWorkspace()
+    if (getCurrentLayer() && !await prepareLayer()) return
     renderStartButtons()
     setStatus(
       getCurrentLayer()
@@ -638,6 +693,7 @@ export function createCrudManager({ map }) {
   }
 
   function getCandidateLabel(feature, layer) {
+    // Tạo nhãn nhận diện đối tượng từ các thuộc tính của lớp.
     const value = layer.fields
       .map((field) => feature.get(field.id))
       .find((item) => item !== null && item !== undefined && String(item).trim())
@@ -645,6 +701,7 @@ export function createCrudManager({ map }) {
   }
 
   function chooseFeature(candidate) {
+    // Chọn một kết quả tra cứu và chuyển sang bước sửa hoặc xóa.
     layerSelect.value = candidate.layer.id
     selectedFeature = candidate.feature
     selectedFeatureId = candidate.id
@@ -661,6 +718,7 @@ export function createCrudManager({ map }) {
   }
 
   function renderFeatureChoices(candidates) {
+    // Hiển thị danh sách đối tượng khi vị trí nhấp có nhiều kết quả.
     workspace.replaceChildren()
     const hint = document.createElement('p')
     hint.className = 'tool-hint'
@@ -677,6 +735,7 @@ export function createCrudManager({ map }) {
 
     const retryButton = createButton('Chọn vị trí khác', 'secondary')
     retryButton.addEventListener('click', () => {
+      // Khi nhấp chuột: chuyển sang chế độ nhấp bản đồ để chọn đối tượng.
       workspace.replaceChildren()
       actionArea.replaceChildren()
       startSelecting()
@@ -685,6 +744,8 @@ export function createCrudManager({ map }) {
   }
 
   async function selectFeatureFromMap(coordinate) {
+    // Tra cứu đối tượng tại điểm nhấp và chuyển kết quả sang phiên CRUD.
+    const requestVersion = ++selectionVersion
     isSelecting = false
     const layerConfig = getCurrentLayer()
     const mapLayerEntry = getMapLayerEntries().find(({ layer }) => layer.get('configId') === layerConfig.id)
@@ -706,15 +767,18 @@ export function createCrudManager({ map }) {
       )
       if (!url) throw new Error('Không tạo được yêu cầu chọn đối tượng.')
 
-      const response = await fetch(url)
+      const response = await fetchWms(url)
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
-      const data = await response.json()
+      const hits = await response.json()
+      const data = await loadVectorFeatures(layerConfig, hits.features || [])
+      // Bỏ phản hồi cũ nếu người dùng đã đóng công cụ hoặc chuyển lớp.
+      if (requestVersion !== selectionVersion) return
       const featureProjection = map.getView().getProjection()
-      const dataProjection = getFeatureInfoProjection(data, featureProjection)
       const candidates = geoJsonFormat.readFeatures(data, {
-        dataProjection,
+        dataProjection: 'EPSG:4326',
         featureProjection,
       }).map((feature) => {
+        // Gắn đối tượng tra cứu với cấu hình lớp và mã định danh.
         return { layer: layerConfig, feature, id: getFeatureId(feature) }
       }).filter((candidate) => candidate.id !== null)
 
@@ -729,6 +793,7 @@ export function createCrudManager({ map }) {
       renderFeatureChoices(candidates)
       setStatus(`Tìm thấy ${candidates.length} đối tượng. Hãy chọn một đối tượng trong danh sách.`)
     } catch (error) {
+      if (requestVersion !== selectionVersion) return
       isSelecting = true
       setMapCursor('crosshair')
       setStatus(`Không thể đọc đối tượng từ GeoServer: ${error.message}`, true)
@@ -736,6 +801,7 @@ export function createCrudManager({ map }) {
   }
 
   function renderDeleteConfirmation() {
+    // Hiển thị thông tin đối tượng và yêu cầu xác nhận xóa.
     workspace.innerHTML = `
       <p class="tool-hint warning">
         Đối tượng đã được chọn. Thao tác này không thể hoàn tác.
@@ -747,6 +813,7 @@ export function createCrudManager({ map }) {
     deleteButton.addEventListener('click', saveFeature)
     const cancelButton = createButton('Hủy', 'secondary')
     cancelButton.addEventListener('click', () => {
+      // Khi nhấp chuột: xóa trạng thái chọn/vẽ và khôi phục vùng thao tác crud.
       resetWorkspace()
       setStatus('Đã hủy xóa.')
     })
@@ -754,18 +821,10 @@ export function createCrudManager({ map }) {
     setStatus('Đã chọn đối tượng. Xác nhận để xóa.')
   }
 
-  // WMS có cache, nên thêm tham số thay đổi để nó lấy ảnh mới sau CRUD.
-  function refreshWmsLayer(layerId) {
-    getAllMapLayers().forEach((layer) => {
-      if (layer.get('configId') === layerId) {
-        layer.getSource()?.updateParams({ _reload: Date.now() })
-      }
-    })
-  }
-
   function createFeaturePayload() {
+    // Ghép thuộc tính và hình học GeoJSON để gửi API Django.
     const properties = readPropertiesFromForm()
-    // Khi chỉ sửa thuộc tính, không gửi geometry lấy từ WMS GetFeatureInfo.
+    // Khi chỉ sửa thuộc tính, không gửi lại geometry để tránh cập nhật ngoài ý muốn.
     // Geometry chỉ cần được kiểm tra/cập nhật sau thao tác vẽ lại hoặc thêm mới.
     if (currentAction !== 'add' && !replacementGeometry) {
       return properties
@@ -785,7 +844,9 @@ export function createCrudManager({ map }) {
     }
   }
 
+  // 5. Lưu qua Django API, sau đó làm mới WMS và bảng dữ liệu.
   async function saveFeature() {
+    // Kiểm tra đầu vào, gửi thao tác CRUD và làm mới lớp sau khi lưu.
     const layer = getCurrentLayer()
     const needsExistingFeature = currentAction !== 'add'
     if (!layer) {
@@ -803,31 +864,25 @@ export function createCrudManager({ map }) {
 
     isSaving = true
     layerSelect.disabled = true
-    actionArea.querySelectorAll('button').forEach((button) => { button.disabled = true })
+    actionArea.querySelectorAll('button').forEach((button) => {
+      // Khóa nút thao tác trong lúc đang gửi dữ liệu.
+      button.disabled = true
+    })
     setStatus('Đang lưu thay đổi…')
 
     try {
+      const context = { layer, featureId: selectedFeatureId }
       if (currentAction === 'delete') {
-        await requestJson(
-          `${GEOSERVER_CONFIG.backendUrl}/${layer.id}/${selectedFeatureId}/delete/`,
-          { method: 'DELETE' },
-        )
+        await deleteVector(context)
       } else {
-        const isAdding = currentAction === 'add'
-        const path = isAdding ? `${layer.id}/add/` : `${layer.id}/${selectedFeatureId}/edit/`
-        await requestJson(`${GEOSERVER_CONFIG.backendUrl}/${path}`, {
-          method: isAdding ? 'POST' : 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(createFeaturePayload()),
-        })
+        context.payload = createFeaturePayload()
+        if (currentAction === 'add') await addVector(context)
+        else await editVector(context)
       }
 
       restoreSelectedFeatureToWms()
-      refreshWmsLayer(layer.id)
-      snapFeaturesLoaded = false
-      snapLayerKey = ''
-      window.dispatchEvent(new Event('ptn-data-changed'))
       resetWorkspace()
+      window.dispatchEvent(new CustomEvent('ptn-data-changed', { detail: { kind: 'vector', layerId: layer.id } }))
       if (openedFromTable) {
         panel.classList.remove('shown')
       } else {
@@ -838,12 +893,32 @@ export function createCrudManager({ map }) {
     } finally {
       isSaving = false
       layerSelect.disabled = !getCurrentLayer()
-      actionArea.querySelectorAll('button').forEach((button) => { button.disabled = false })
+      actionArea.querySelectorAll('button').forEach((button) => {
+        // Mở lại nút thao tác sau khi yêu cầu lưu kết thúc.
+        button.disabled = false
+      })
+    }
+  }
+
+  async function prepareLayer() {
+    const version = ++metadataVersion
+    const layer = getCurrentLayer()
+    if (!layer) return false
+    workspace.replaceChildren()
+    actionArea.replaceChildren()
+    setStatus('Đang đọc cấu trúc lớp dữ liệu…')
+    try {
+      await loadVectorLayerMetadata(layer)
+      return version === metadataVersion && layer === getCurrentLayer() && panel.classList.contains('shown')
+    } catch (error) {
+      if (version === metadataVersion) setStatus(error.message, true)
+      return false
     }
   }
 
   // Có thể mở từ menu trái (không có feature) hoặc từ bảng (đã có feature).
-  function open(nextAction, layerId = null, feature = null, keepTableOpen = false) {
+  async function open(nextAction, layerId = null, feature = null, keepTableOpen = false) {
+    // Mở chức năng thêm, sửa, xóa dữ liệu vector và chuẩn bị trạng thái cần thiết.
     document.dispatchEvent(new CustomEvent('ptn-tool-activate', {
       detail: { name: 'crud', preserveDataTool: keepTableOpen ? 'data-view' : null },
     }))
@@ -852,7 +927,18 @@ export function createCrudManager({ map }) {
     resetWorkspace()
     refreshLayerOptions(layerId || layerSelect.value)
 
-    panel.classList.add('shown')
+    showToolPanel(panel)
+    if (layerId && !getAvailableLayers().some((item) => item.id === layerId)) {
+      setStatus('Lớp đã tắt. Hãy bật lớp trước khi thao tác.', true)
+      return
+    }
+    const layer = getCurrentLayer()
+    if (!layer) {
+      renderStartButtons()
+      setStatus('Không có lớp dữ liệu nào đang hiển thị để quản trị.', true)
+      return
+    }
+    if (!await prepareLayer()) return
     if (feature) {
       selectedFeature = feature.clone()
       selectedFeatureId = getFeatureId(feature)
@@ -867,6 +953,7 @@ export function createCrudManager({ map }) {
       } else {
         renderEditChoice()
       }
+      setStatus(`Đã chọn: ${getCurrentLayer().title} – ${getCandidateLabel(selectedFeature, getCurrentLayer())}.`)
       return
     }
 
@@ -879,7 +966,9 @@ export function createCrudManager({ map }) {
     setStatus(`Chọn lớp rồi ${nextStep}.`)
   }
 
+  // 6. Đăng ký sự kiện một lần khi tạo công cụ.
   map.on('singleclick', (event) => {
+    // Chỉ tra cứu khi phiên CRUD đang chờ chọn đối tượng.
     const canSelect = isSelecting
       && !selectedFeature
       && (currentAction === 'edit' || currentAction === 'delete')
@@ -891,6 +980,7 @@ export function createCrudManager({ map }) {
   // Chỉ đổi sang biểu tượng kéo khi con trỏ nằm trong vùng 16 px quanh
   // cạnh/đỉnh. Listener được đăng ký một lần, không tích lũy khi mở lại tool.
   map.on('pointermove', (event) => {
+    // Đổi con trỏ khi chuột đủ gần hình học đang chỉnh sửa.
     if (modifyInteraction && isNearEditableGeometry(event.pixel)) {
       setMapCursor('move')
     } else if (modifyInteraction) {
@@ -898,28 +988,36 @@ export function createCrudManager({ map }) {
     }
   })
 
-  layerSelect.addEventListener('change', () => {
+  layerSelect.addEventListener('change', async () => {
+    // Khi thay đổi giá trị: xóa trạng thái chọn/vẽ và khôi phục vùng thao tác crud.
     if (!currentAction) {
       return
     }
     resetWorkspace()
+    if (!await prepareLayer()) return
     renderStartButtons()
     setStatus('Đã đổi lớp. Chọn thao tác để tiếp tục.')
   })
 
-  document.querySelectorAll('[data-crud-action$="-vector"]').forEach((menuItem) => {
-    menuItem.addEventListener('click', () => open(menuItem.dataset.crudAction))
-  })
 
+  window.addEventListener('ptn-data-changed', () => {
+    snapVersion += 1
+    snapFeaturesLoaded = false
+    snapLayerKey = ''
+    snapSource.clear()
+  })
   refreshLayerOptions()
-  getAllMapLayerNodes().forEach((layer) => layer.on('change:visible', syncLayersAfterVisibilityChange))
+  window.addEventListener('ptn-visible-layers-changed', syncLayersAfterVisibilityChange)
 
   return {
     open,
     openFromTable(nextAction, layerId, feature) {
-      open(nextAction, layerId, feature, true)
+      // Mở phiên sửa/xóa từ bảng dữ liệu và giữ bảng đang xem.
+      return open(nextAction, layerId, feature, true)
     },
     close() {
+      // Đóng chức năng thêm, sửa, xóa dữ liệu vector và dọn trạng thái tạm liên quan.
+      metadataVersion += 1
       resetWorkspace()
       panel.classList.remove('shown')
     },

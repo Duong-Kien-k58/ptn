@@ -1,20 +1,50 @@
-// Tiện ích chung để mọi panel công cụ có cùng cách mở, đóng và kéo thả.
+// Tiện ích panel: tạo, mở, đóng, kéo thả và lưu vị trí trong trình duyệt.
 export function createToolPanel({ id, title, content }) {
+  // Tạo panel có tiêu đề, nội dung, nút đóng và khả năng kéo thả.
   const panel = document.createElement('section')
   panel.id = id
   panel.className = 'tool-panel'
   panel.innerHTML = `
     <header class="tool-panel-header">
       <strong>${title}</strong>
-      <button type="button" aria-label="Đóng">×</button>
+      <div class="tool-panel-window-actions">
+        <button type="button" data-panel-minimize aria-label="Thu nhỏ" title="Thu nhỏ, giữ chức năng đang chạy" aria-expanded="true" aria-controls="${id}-body">_</button>
+        <button type="button" data-panel-close aria-label="Đóng" title="Đóng chức năng">×</button>
+      </div>
     </header>
-    <div class="tool-panel-body">${content}</div>
+    <div id="${id}-body" class="tool-panel-body">${content}</div>
   `
   document.querySelector('#tool-panels').appendChild(panel)
   restorePanelPosition(panel)
   panel.querySelector('header').addEventListener('pointerdown', makeDraggable(panel))
-  panel.querySelector('header button').addEventListener('click', () => {
+  const minimizeButton = panel.querySelector('[data-panel-minimize]')
+  function setMinimized(minimized) {
+    // Chỉ thu giao diện; giữ .shown và không phát sự kiện tắt chức năng.
+    panel.classList.toggle('minimized', minimized)
+    minimizeButton.textContent = minimized ? '□' : '_'
+    minimizeButton.setAttribute('aria-expanded', String(!minimized))
+    minimizeButton.setAttribute('aria-label', minimized ? 'Mở lại popup' : 'Thu nhỏ')
+    minimizeButton.title = minimized ? 'Mở lại popup' : 'Thu nhỏ, giữ chức năng đang chạy'
+    if (!minimized && panel.classList.contains('shown')) {
+      const position = clampPanelPosition(panel, panel.offsetLeft, panel.offsetTop)
+      panel.style.left = `${position.left}px`
+      panel.style.top = `${position.top}px`
+      panel.style.right = 'auto'
+    }
+  }
+  minimizeButton.addEventListener('click', () => {
+    setMinimized(!panel.classList.contains('minimized'))
+  })
+  // Khi công cụ bị đóng từ menu hoặc chuyển chức năng, lần mở sau hiện đầy đủ.
+  new MutationObserver(() => {
+    if (!panel.classList.contains('shown') && panel.classList.contains('minimized')) {
+      setMinimized(false)
+    }
+  }).observe(panel, { attributes: true, attributeFilter: ['class'] })
+  panel.querySelector('[data-panel-close]').addEventListener('click', () => {
+    // Ẩn panel và phát sự kiện để chức năng gọi dọn trạng thái.
     panel.classList.remove('shown')
+    setMinimized(false)
     panel.dispatchEvent(new CustomEvent('toolpanelclose', { bubbles: true }))
   })
   return panel
@@ -22,11 +52,21 @@ export function createToolPanel({ id, title, content }) {
 
 let highestPanelZIndex = 20
 
+// Một số luồng giữ bảng dữ liệu mở khi sửa. Panel vừa mở phải nằm trên bảng.
+export function showToolPanel(panel) {
+  // Đưa panel lên trên các panel khác và hiển thị nó.
+  highestPanelZIndex += 1
+  panel.style.zIndex = highestPanelZIndex
+  panel.classList.add('shown')
+}
+
 function positionKey(panel) {
+  // Tạo khóa localStorage riêng để lưu vị trí của panel.
   return `ptn-panel-position:${panel.id}`
 }
 
 function restorePanelPosition(panel) {
+  // Khôi phục vị trí panel đã lưu khi các tọa độ hợp lệ.
   try {
     const position = JSON.parse(localStorage.getItem(positionKey(panel)))
     if (!position || !Number.isFinite(position.left) || !Number.isFinite(position.top)) return
@@ -39,6 +79,7 @@ function restorePanelPosition(panel) {
 }
 
 function clampPanelPosition(panel, left, top) {
+  // Giới hạn vị trí để panel nằm trong vùng bản đồ.
   const container = panel.closest('.map-panel')
   if (!container) return { left, top }
   const padding = 8
@@ -51,7 +92,9 @@ function clampPanelPosition(panel, left, top) {
 }
 
 function makeDraggable(panel) {
+  // Tạo bộ xử lý kéo panel và lưu vị trí khi thả chuột.
   return (event) => {
+    // Bắt đầu kéo panel bằng nút chuột trái trên phần tiêu đề.
     if (event.target.closest('button')) return
     if (event.button !== 0) return
     const container = panel.closest('.map-panel')
@@ -69,6 +112,7 @@ function makeDraggable(panel) {
     event.currentTarget.setPointerCapture?.(event.pointerId)
 
     const move = (moveEvent) => {
+      // Cập nhật vị trí panel theo chuyển động con trỏ trong giới hạn bản đồ.
       const position = clampPanelPosition(
         panel,
         moveEvent.clientX - containerRect.left - grabOffset.x,
@@ -79,6 +123,7 @@ function makeDraggable(panel) {
       panel.style.right = 'auto'
     }
     const end = () => {
+      // Kết thúc kéo panel, gỡ sự kiện tạm và lưu vị trí.
       document.removeEventListener('pointermove', move)
       document.removeEventListener('pointerup', end)
       panel.classList.remove('dragging')
@@ -94,20 +139,4 @@ function makeDraggable(panel) {
     document.addEventListener('pointermove', move)
     document.addEventListener('pointerup', end)
   }
-}
-
-export function formatLength(length) {
-  if (length >= 1000) {
-    return `${(length / 1000).toFixed(2)} km`
-  }
-
-  return `${length.toFixed(1)} m`
-}
-
-export function formatArea(area) {
-  if (area >= 1000000) {
-    return `${(area / 1000000).toFixed(2)} km²`
-  }
-
-  return `${area.toFixed(1)} m²`
 }

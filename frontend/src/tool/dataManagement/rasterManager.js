@@ -5,9 +5,9 @@ import {
   createPublishedRasterLayer,
   GEOSERVER_CONFIG,
   getEnabledMapLayers,
-} from '../map/map.js'
-import { requestJson } from './apiClient.js'
-import { createToolPanel } from './panelUtils.js'
+} from '../../map/map.js'
+import { requestJson } from '../otherTools/apiClient.js'
+import { createToolPanel, requestToolPanelClose } from '../otherTools/panelUtils.js'
 
 function addRaster({ payload }) {
   // Gửi tệp và metadata để Django xuất bản raster mới.
@@ -437,7 +437,6 @@ export function createRasterManager({ map, rasterGroup, onRasterChanged = () => 
 
   async function open(selectedAction) {
     // Mở chức năng thêm, sửa, xóa dữ liệu raster và chuẩn bị trạng thái cần thiết.
-    document.dispatchEvent(new CustomEvent('ptn-tool-activate', { detail: { name: 'raster' } }))
     currentAction = selectedAction.replace('-raster', '')
     panel.classList.add('shown')
     updatePanel()
@@ -468,11 +467,8 @@ export function createRasterManager({ map, rasterGroup, onRasterChanged = () => 
     setStatus('Đã ẩn preview. Raster chưa được thêm chính thức.')
   })
   panel.querySelector('[data-raster-cancel]').addEventListener('click', () => {
-    // Khi nhấp chuột: xóa ảnh xem trước và metadata tạm; tùy chọn giữ tệp đang chọn.
-    clearPreview()
-    panel.classList.remove('shown')
+    requestToolPanelClose(panel)
   })
-  panel.addEventListener('toolpanelclose', clearPreview)
 
   return {
     open,

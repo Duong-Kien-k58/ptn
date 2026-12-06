@@ -6,7 +6,7 @@ import VectorSource from 'ol/source/Vector.js'
 import { toLonLat } from 'ol/proj.js'
 import { Circle as CircleStyle, Fill, Stroke, Style } from 'ol/style.js'
 import { MAP_LAYER_CONFIGS, RASTER_PRESENTATION_TYPES, loadVectorFeatures, fetchWms } from '../../map/map.js'
-import { createToolPanel } from '../panelUtils.js'
+import { createToolPanel } from './panelUtils.js'
 import { formatDemPixel } from '../mapConfiguration/systemSettings.js'
 import { inView } from 'ol/layer/Layer.js'
 
@@ -54,20 +54,20 @@ export function createPopupTool({ map }) {
   const popupHeader = document.createElement('header')
   popupHeader.className = 'feature-popup-header'
   const popupTitle = document.createElement('h3')
+  popupTitle.id = 'feature-popup-title'
+  popupElement.setAttribute('aria-labelledby', popupTitle.id)
   const closeButton = document.createElement('button')
   closeButton.type = 'button'
   closeButton.className = 'feature-popup-close'
   closeButton.setAttribute('aria-label', 'Đóng thông tin')
   closeButton.textContent = '×'
-  const popupContent = document.createElement('div')
+  const popupContent = document.createElement('dl')
   popupContent.className = 'feature-popup-content'
   popupHeader.append(popupTitle, closeButton)
   popupElement.append(popupHeader, popupContent)
   const overlay = new Overlay({
     element: popupElement,
-    autoPan: { animation: { duration: 180 }, margin: 18 },
-    positioning: 'bottom-center',
-    offset: [0, -12],
+    positioning: 'bottom-left',
   })
   map.addOverlay(overlay)
 
@@ -156,12 +156,69 @@ export function createPopupTool({ map }) {
     // Thêm một dòng nhãn/giá trị bằng văn bản thuần vào popup.
     const row = document.createElement('div')
     row.className = 'feature-popup-row'
-    const name = document.createElement('strong')
-    name.textContent = `${label}:`
-    const content = document.createElement('span')
+    const name = document.createElement('dt')
+    name.textContent = label
+    const content = document.createElement('dd')
     content.textContent = value === null || value === undefined || value === '' ? '—' : String(value)
     row.append(name, content)
     popupContent.appendChild(row)
+  }
+
+  function positionPopup(coordinate) {
+    const size = map.getSize()
+    const pixel = map.getPixelFromCoordinate(coordinate)
+    if (!size || !pixel) return
+
+    const [mapWidth, mapHeight] = size
+    const [x, y] = pixel
+    const margin = 12
+    const gap = 14
+    let above = y - gap - margin
+    let below = mapHeight - y - gap - margin
+
+    // Hiện overlay trước khi đo. Giới hạn kích thước theo vùng bản đồ thực tế.
+    popupElement.hidden = false
+    popupElement.style.setProperty('--feature-popup-width', `${Math.max(1, mapWidth - 2 * margin)}px`)
+    popupElement.style.setProperty('--feature-popup-height', `${Math.floor(mapHeight * 0.55)}px`)
+    overlay.setPosition(coordinate)
+
+    const width = popupElement.offsetWidth
+    const height = popupElement.offsetHeight
+    let left = Math.max(margin, Math.min(x - width / 2, mapWidth - width - margin))
+    const prefersBelow = height > above && below > above
+    const top = prefersBelow ? y + gap : y - gap - height
+
+    // Nếu trùng bảng Tra cứu, ưu tiên đặt thẻ bên cạnh bảng.
+    const mapRect = map.getViewport().getBoundingClientRect()
+    const panelRect = panel.getBoundingClientRect()
+    const panelLeft = panelRect.left - mapRect.left
+    const panelRight = panelRect.right - mapRect.left
+    const panelTop = panelRect.top - mapRect.top
+    const panelBottom = panelRect.bottom - mapRect.top
+    if (panelRect.width && left < panelRight && left + width > panelLeft &&
+        top < panelBottom && top + height > panelTop) {
+      if (panelLeft - margin - width >= margin) {
+        left = panelLeft - margin - width
+      } else if (panelRight + margin + width <= mapWidth - margin) {
+        left = panelRight + margin
+      } else {
+        // Nếu bản đồ hẹp, dùng khoảng trống theo chiều dọc và cuộn nội dung.
+        if (y >= panelBottom) above = Math.max(0, y - gap - panelBottom - margin)
+        if (y <= panelTop) below = Math.max(0, panelTop - y - gap - margin)
+      }
+    }
+
+    // Ưu tiên phía trên. Nếu thiếu chỗ, chọn phía thoáng hơn để nội dung có thể cuộn.
+    const openBelow = height > above && below > above
+    const availableHeight = openBelow ? below : above
+    popupElement.style.setProperty('--feature-popup-height', `${Math.max(0, Math.min(mapHeight * 0.55, availableHeight))}px`)
+    popupElement.classList.toggle('opens-below', openBelow)
+
+    // Dịch thẻ vào trong mép bản đồ và giữ mũi chỉ hướng về điểm vừa nhấp.
+    const arrowX = Math.max(10, Math.min(x - left, width - 10))
+    popupElement.style.setProperty('--feature-popup-arrow-x', `${arrowX}px`)
+    overlay.setPositioning(openBelow ? 'top-left' : 'bottom-left')
+    overlay.setOffset([left - x, openBelow ? gap : -gap])
   }
 
   function formatBytes(bytes) {
@@ -225,8 +282,7 @@ export function createPopupTool({ map }) {
     const [longitude, latitude] = toLonLat(coordinate)
     appendRow('Tọa độ', `${latitude.toFixed(6)}, ${longitude.toFixed(6)}`)
 
-    popupElement.hidden = false
-    overlay.setPosition(coordinate)
+    positionPopup(coordinate)
   }
 
   function showRaster(properties, item, coordinate) {
@@ -239,8 +295,7 @@ export function createPopupTool({ map }) {
     Object.entries(properties).forEach(([name, value]) => appendRow(name, formatDemPixel(item.layer, value)))
     const [longitude, latitude] = toLonLat(coordinate)
     appendRow('Tọa độ', `${latitude.toFixed(6)}, ${longitude.toFixed(6)}`)
-    popupElement.hidden = false
-    overlay.setPosition(coordinate)
+    positionPopup(coordinate)
   }
 
   async function identify(event) {
@@ -323,6 +378,10 @@ export function createPopupTool({ map }) {
   closeButton.addEventListener('click', () => {
     lastCoordinate = null
     clearPopup()
+  })
+  map.on('change:size', () => {
+    const coordinate = overlay.getPosition()
+    if (coordinate) positionPopup(coordinate)
   })
   map.on('singleclick', (event) => {
     // Tra cứu tại điểm nhấp khi công cụ đang hoạt động.

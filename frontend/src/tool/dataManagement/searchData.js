@@ -3,7 +3,7 @@ import GeoJSON from 'ol/format/GeoJSON.js'
 import VectorLayer from 'ol/layer/Vector.js'
 import VectorSource from 'ol/source/Vector.js'
 import { Circle as CircleStyle, Fill, Stroke, Style } from 'ol/style.js'
-import { GEOSERVER_CONFIG, MAP_LAYER_CONFIGS, getEnabledMapLayers } from '../../map/map.js'
+import { createWfsFeatureUrl, MAP_LAYER_CONFIGS, getEnabledMapLayers } from '../../map/map.js'
 
 // So khớp không phân biệt chữ hoa/thường và dấu tiếng Việt.
 function normalizeSearchText(value) {
@@ -16,17 +16,6 @@ function normalizeSearchText(value) {
 }
 
 const SEARCH_PAGE_SIZE = 30
-
-function getWfsUrl(layer) {
-  // Dựng URL WFS để tra cứu thuộc tính của lớp được chọn.
-  const url = new URL(GEOSERVER_CONFIG.wfsUrl, window.location.origin)
-  url.search = new URLSearchParams({
-    service: 'WFS', version: '1.0.0', request: 'GetFeature',
-    typeName: `${GEOSERVER_CONFIG.workspace}:${layer.id}`,
-    outputFormat: 'application/json',
-  })
-  return url
-}
 
 export function createDataSearchTool({ map }) {
   const panel = document.querySelector('[data-header-search]')
@@ -72,7 +61,7 @@ export function createDataSearchTool({ map }) {
 
   async function loadFields(layer, signal) {
     if (schemaCache.has(layer.id)) return schemaCache.get(layer.id)
-    const url = getWfsUrl(layer)
+    const url = createWfsFeatureUrl(layer.id)
     url.searchParams.set('request', 'DescribeFeatureType')
     const response = await fetch(url, { signal, cache: 'no-store' })
     if (!response.ok) throw new Error(`${layer.title}: HTTP ${response.status}`)
@@ -94,7 +83,7 @@ export function createDataSearchTool({ map }) {
     const value = normalizeSearchText(keyword).replaceAll("'", "''")
     const filter = normalizeSearchText(page.layer.title).includes(normalizeSearchText(keyword))
       ? 'INCLUDE' : `strIndexOf(${normalized}, '${value}') >= 0`
-    const url = getWfsUrl(page.layer)
+    const url = createWfsFeatureUrl(page.layer.id)
     url.searchParams.set('version', '2.0.0')
     url.searchParams.set('propertyName', fields.join(','))
     url.searchParams.set('CQL_FILTER', filter)
@@ -119,7 +108,7 @@ export function createDataSearchTool({ map }) {
     if (!availableLayers().includes(item.layer)) throw new Error('Lớp đã tắt. Hãy bật lớp trước khi thao tác.')
     // Đọc hình học khi cần, tô sáng và đưa bản đồ tới kết quả tìm kiếm.
     if (!item.feature.getGeometry()) {
-      const url = getWfsUrl(item.layer)
+      const url = createWfsFeatureUrl(item.layer.id)
       url.searchParams.set('featureID', item.feature.getId())
       url.searchParams.set('maxFeatures', '1')
       url.searchParams.set('srsName', 'EPSG:4326')
@@ -334,11 +323,11 @@ export function createDataSearchTool({ map }) {
   return {
     open() {
       // Mở chức năng tìm kiếm thông tin thuộc tính và chuẩn bị trạng thái cần thiết.
-      activateSearch()
       input.focus()
       input.select()
       if (input.value.trim().length >= 2) search()
       else {
+        activateSearch()
         result.textContent = 'Nhập ít nhất 2 ký tự để tìm kiếm trên các lớp đang bật.'
         showResults()
       }

@@ -45,9 +45,14 @@ export function createToolPanel({ id, title, content }) {
     // Ẩn panel và phát sự kiện để chức năng gọi dọn trạng thái.
     panel.classList.remove('shown')
     setMinimized(false)
-    panel.dispatchEvent(new CustomEvent('toolpanelclose', { bubbles: true }))
+    requestToolPanelClose(panel)
   })
   return panel
+}
+
+// Nút × và những thao tác kết thúc bên trong panel báo cùng một sự kiện.
+export function requestToolPanelClose(panel) {
+  panel.dispatchEvent(new CustomEvent('toolpanelclose', { bubbles: true }))
 }
 
 let highestPanelZIndex = 20

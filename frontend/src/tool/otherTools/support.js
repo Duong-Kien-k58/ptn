@@ -1,6 +1,6 @@
 // Kiểm tra kết nối dịch vụ và tổng quan tài khoản.
-import { createToolPanel, showToolPanel } from '../panelUtils.js'
-import { requestJson } from '../apiClient.js'
+import { createToolPanel, showToolPanel } from './panelUtils.js'
+import { requestJson } from './apiClient.js'
 import { GEOSERVER_CONFIG } from '../../map/map.js'
 
 export function createSupportTool() {
@@ -125,13 +125,9 @@ export function createSupportTool() {
     requestController = null
   }
   refreshButton.addEventListener('click', refresh)
-  panel.addEventListener('toolpanelclose', close)
-  document.addEventListener('ptn-tool-activate', (event) => {
-    if (event.detail?.name !== 'support') close()
-  })
+  panel.dataset.sectionAction = 'support'
   return {
     open() {
-      document.dispatchEvent(new CustomEvent('ptn-tool-activate', { detail: { name: 'support' } }))
       showToolPanel(panel)
       refresh()
     },

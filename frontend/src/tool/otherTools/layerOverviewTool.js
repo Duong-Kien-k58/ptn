@@ -7,7 +7,8 @@ import { unByKey } from 'ol/Observable.js'
 import TileLayer from 'ol/layer/Tile.js'
 import TileWMS from 'ol/source/TileWMS.js'
 import { transformExtent } from 'ol/proj.js'
-import { loadWmsTile, getEnabledMapLayers } from '../map/map.js'
+import { loadWmsTile, getEnabledMapLayers } from '../../map/map.js'
+import { requestToolPanelClose } from './panelUtils.js'
 
 function validExtent(extent) {
   return Array.isArray(extent) && extent.length === 4 && extent.every(Number.isFinite)
@@ -329,20 +330,15 @@ export function createLayerOverviewTool({ map }) {
     selectedLayer = renderedLayer = selectedExtent = null
     previewMap.getLayers().clear()
     element.classList.remove('shown')
-    document.querySelectorAll('[data-section="vector-overview"], [data-section="raster-overview"]')
-      .forEach((button) => button.classList.remove('active', 'opened'))
   }
 
   function open(kind) {
-    if (activeKind === kind && element.classList.contains('shown')) return close()
     activeKind = kind
+    element.dataset.sectionAction = kind + '-overview'
     element.classList.add('shown')
     previewMap.updateSize()
     getActiveLayers().forEach(watchLayer)
     scheduleRefresh(true)
-    document.querySelectorAll('[data-section="vector-overview"], [data-section="raster-overview"]')
-      .forEach((button) => button.classList.remove('active', 'opened'))
-    document.querySelector(`[data-section="${kind}-overview"]`)?.classList.add('active', 'opened')
   }
 
   select.addEventListener('change', () => {
@@ -356,7 +352,9 @@ export function createLayerOverviewTool({ map }) {
     map.getView().fit(selectedExtent, { padding: [48, 48, 48, 48], maxZoom: 16, duration: 300 })
   })
   refreshButton.addEventListener('click', () => { capabilitiesCache.clear(); scheduleRefresh(true) })
-  element.querySelector('[data-overview-close]').addEventListener('click', close)
+  element.querySelector('[data-overview-close]').addEventListener('click', () => {
+    requestToolPanelClose(element)
+  })
   window.addEventListener('ptn-data-changed', () => { capabilitiesCache.clear(); scheduleRefresh(true) })
   window.addEventListener('ptn-visible-layers-changed', () => {
     getActiveLayers().forEach(watchLayer)

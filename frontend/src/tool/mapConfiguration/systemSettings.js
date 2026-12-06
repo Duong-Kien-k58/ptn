@@ -4,7 +4,7 @@ import MouseWheelZoom from 'ol/interaction/MouseWheelZoom.js'
 import DoubleClickZoom from 'ol/interaction/DoubleClickZoom.js'
 import TileWMS from 'ol/source/TileWMS.js'
 import { MAP_LAYER_CONFIGS, loadVectorLayerMetadata, getEnabledMapLayers } from '../../map/map.js'
-import { createToolPanel, showToolPanel } from '../panelUtils.js'
+import { createToolPanel, showToolPanel } from '../otherTools/panelUtils.js'
 
 export const LAYER_CONFIGURATION_DEFINITIONS = {
   'style-dem': {
@@ -418,7 +418,6 @@ export function createLayerConfigurationTool(context, definition) {
   window.addEventListener('ptn-visible-layers-changed', () => {
     if (kind !== 'system' && panel.classList.contains('shown')) open()
   })
-  document.addEventListener('ptn-tool-activate', (event) => { if (event.detail?.name !== section) close() })
   return { open, close, restoreLayers: state.restoreLayers }
 }
 export function createSystemSettings(context) {

@@ -1,34 +1,6 @@
 // Dùng chung: form trình bày, dựng SLD, kiểm tra WMS và lưu cấu hình.
-import { GEOSERVER_CONFIG, MAP_LAYER_CONFIGS, loadVectorLayerMetadata, fetchWms, getEnabledMapLayers } from '../map/map.js'
+import { GEOSERVER_CONFIG, MAP_LAYER_CONFIGS, loadVectorLayerMetadata, fetchWms, getEnabledMapLayers } from '../../map/map.js'
 import { createToolPanel } from './panelUtils.js'
-
-// Cấu hình trình bày dùng chung; giữ mã menu và khóa style đã lưu.
-export const STYLE_DEFINITIONS = {
-  'vector-line': {
-    kind: 'vector', geometry: 'LineString', title: 'Trình bày dữ liệu đường',
-  },
-  'vector-point': {
-    kind: 'vector', geometry: 'Point', title: 'Trình bày dữ liệu điểm',
-  },
-  'vector-polygon': {
-    kind: 'vector', geometry: 'Polygon', title: 'Trình bày dữ liệu vùng',
-  },
-  'vector-thematic': {
-    kind: 'vector', thematic: true, title: 'Trình bày vector chuyên đề',
-  },
-  'raster-aerial': {
-    kind: 'raster', rasterType: 'aerial', title: 'Trình bày ảnh hàng không',
-  },
-  'raster-dem': {
-    kind: 'raster', rasterType: 'dem', title: 'Trình bày dữ liệu DEM',
-  },
-  'raster-satellite': {
-    kind: 'raster', rasterType: 'satellite', title: 'Trình bày ảnh vệ tinh',
-  },
-  'raster-thematic': {
-    kind: 'raster', rasterType: 'thematic', title: 'Trình bày raster chuyên đề',
-  },
-}
 
 const STORAGE_KEY = 'ptn-layer-presentation-v1'
 const CUSTOM_STYLE_NAME = 'ptn-custom'
@@ -1067,5 +1039,5 @@ export function createLayerStyleTool({ map, thematicGroups, rasterGroup, definit
   rasterGroup.getLayers().forEach(applyStoredStyle)
   rasterGroup.getLayers().on('add', (event) => applyStoredStyle(event.element))
 
-  return { open, close, forget, supports: (sectionName) => Boolean(SECTION_CONFIG[sectionName]) }
+  return { open, close, forget }
 }

@@ -7,33 +7,22 @@ import { transform, transformExtent } from 'ol/proj.js'
 import { Circle as CircleStyle, Fill, Stroke, Style } from 'ol/style.js'
 import {
   GEOSERVER_CONFIG,
+  createWfsFeatureUrl,
   MAP_LAYER_CONFIGS,
   RASTER_LAYER_CONFIGS,
   RASTER_PRESENTATION_TYPES,
   fetchWms,
   getEnabledMapLayers,
+  loadVectorFeatures,
+  loadVectorLayerMetadata,
 } from '../../map/map.js'
-import { requestJson } from '../apiClient.js'
-import { createToolPanel } from '../panelUtils.js'
+import { requestJson } from '../otherTools/apiClient.js'
+import { createToolPanel } from '../otherTools/panelUtils.js'
 
-const TABLE_FEATURE_LIMIT = 1000
+const WFS_PAGE_SIZE = 500
+const TABLE_PAGE_SIZE = 100
 const RASTER_API_URL = `${GEOSERVER_CONFIG.backendUrl.replace(/\/features$/, '')}/rasters`
 const RASTER_TYPE_LABELS = Object.fromEntries(RASTER_PRESENTATION_TYPES.map((item) => [item.id, item.title]))
-
-// Giới hạn 1.000 đối tượng để bảng thuộc tính vẫn phản hồi tốt trên trình duyệt.
-function createWfsUrl(layer) {
-  // Dựng URL GetFeature để lấy đối tượng của lớp qua WFS.
-  const url = new URL(GEOSERVER_CONFIG.wfsUrl, window.location.origin)
-  url.search = new URLSearchParams({
-    service: 'WFS',
-    version: '1.0.0',
-    request: 'GetFeature',
-    typeName: `${GEOSERVER_CONFIG.workspace}:${layer.id}`,
-    outputFormat: 'application/json',
-    maxFeatures: String(TABLE_FEATURE_LIMIT),
-  })
-  return url
-}
 
 function createHighlightStyle() {
   // Tạo ký hiệu tô sáng đối tượng khi xem từ bảng dữ liệu.
@@ -68,10 +57,15 @@ export function createDataTableTool({ map, crudManager, rasterGroup }) {
         <button type="button" data-table-load>Tải dữ liệu</button>
         <button type="button" data-table-add>+ Thêm</button>
       </div>
-      <p class="tool-hint" data-table-status>
+      <p class="tool-hint" data-table-status role="status">
         Chọn lớp rồi tải bảng thuộc tính.
       </p>
       <div class="data-table-wrap" data-table-wrap></div>
+      <div class="table-pagination" data-table-pages hidden>
+        <button type="button" data-table-previous>Trang trước</button>
+        <span data-table-page></span>
+        <button type="button" data-table-next>Trang sau</button>
+      </div>
       </div>
       <div data-raster-view hidden>
         <label>Lớp raster<select data-raster-layer></select></label>
@@ -82,6 +76,7 @@ export function createDataTableTool({ map, crudManager, rasterGroup }) {
       </div>
     `,
   })
+  panel.dataset.sectionAction = 'data-view'
   const typeButtons = [...panel.querySelectorAll('[data-table-type]')]
   const vectorView = panel.querySelector('[data-vector-view]')
   const rasterView = panel.querySelector('[data-raster-view]')
@@ -89,14 +84,21 @@ export function createDataTableTool({ map, crudManager, rasterGroup }) {
   const filterInput = panel.querySelector('[data-table-filter]')
   const status = panel.querySelector('[data-table-status]')
   const tableWrap = panel.querySelector('[data-table-wrap]')
+  const pagination = panel.querySelector('[data-table-pages]')
+  const pageLabel = panel.querySelector('[data-table-page]')
+  const previousPage = panel.querySelector('[data-table-previous]')
+  const nextPage = panel.querySelector('[data-table-next]')
   const rasterSelect = panel.querySelector('[data-raster-layer]')
   const rasterStatus = panel.querySelector('[data-raster-status]')
   const rasterDetails = panel.querySelector('[data-raster-details]')
   const rasterPixel = panel.querySelector('[data-raster-pixel]')
   const geoJsonFormat = new GeoJSON()
 
-  let loadedFeatures = []
-  let tableVersion = 0
+  const vectorTables = new Map()
+  let tablePage = 0
+  let lastPaint = null
+  let rowRequest = 0
+  let preloading = false
   let rasterVersion = 0
   let pixelVersion = 0
   let lastRasterPoint = null
@@ -104,10 +106,14 @@ export function createDataTableTool({ map, crudManager, rasterGroup }) {
   let rasters = []
   let dataType = 'vector'
 
+  function getEnabledVectorConfigs() {
+    const ids = new Set(getEnabledMapLayers(map).map((layer) => layer.get('configId')))
+    return MAP_LAYER_CONFIGS.filter((config) => ids.has(config.id))
+  }
+
   function syncLayerOptions() {
     const selected = layerSelect.value
-    const enabled = getEnabledMapLayers(map)
-    const configs = MAP_LAYER_CONFIGS.filter((config) => enabled.some((layer) => layer.get('configId') === config.id))
+    const configs = getEnabledVectorConfigs()
     layerSelect.replaceChildren(...configs.map((config) => new Option(config.title, config.id)))
     if (configs.some((config) => config.id === selected)) layerSelect.value = selected
     layerSelect.disabled = !configs.length
@@ -123,9 +129,7 @@ export function createDataTableTool({ map, crudManager, rasterGroup }) {
   syncLayerOptions()
 
   function getCurrentLayer() {
-    // Lấy cấu hình lớp đang được chọn trong biểu mẫu.
-    return MAP_LAYER_CONFIGS.find((config) => config.id === layerSelect.value
-      && getEnabledMapLayers(map).some((layer) => layer.get('configId') === config.id))
+    return getEnabledVectorConfigs().find((config) => config.id === layerSelect.value)
   }
 
   function getCurrentRaster() {
@@ -333,31 +337,22 @@ export function createDataTableTool({ map, crudManager, rasterGroup }) {
     })
   }
 
-  function getFilteredFeatures() {
-    // Lọc các dòng thuộc tính theo từ khóa trong bảng dữ liệu.
+  function getFilteredRows(entry) {
     const keyword = filterInput.value.trim().toLocaleLowerCase('vi-VN')
-    if (!keyword) {
-      return loadedFeatures
+    if (!keyword) return entry.rows
+    if (entry.filter?.keyword !== keyword) {
+      entry.filter = { keyword, rows: [], checked: 0 }
     }
-
-    return loadedFeatures.filter((feature) => {
-      return Object.values(feature.getProperties()).some((value) => {
-        // Kiểm tra có ít nhất một mục thỏa điều kiện.
-        return String(value ?? '').toLocaleLowerCase('vi-VN').includes(keyword)
-      })
-    })
-  }
-
-  function getTableFields(features) {
-    // Thu thập các trường thuộc tính, loại cột hình học khỏi bảng.
-    const fields = new Set()
-    features.forEach((feature) => {
-      // Thu thập các trường thuộc tính có trong đối tượng.
-      Object.keys(feature.getProperties())
-        .filter((fieldName) => fieldName !== 'geometry')
-        .forEach((fieldName) => fields.add(fieldName))
-    })
-    return [...fields]
+    // Chỉ so khớp những dòng mới nạp, kể cả khi WFS còn đang tải trang sau.
+    const filter = entry.filter
+    for (let index = filter.checked; index < entry.rows.length; index += 1) {
+      const row = entry.rows[index]
+      if (Object.values(row.properties).some((value) => String(value ?? '').toLocaleLowerCase('vi-VN').includes(keyword))) {
+        filter.rows.push(row)
+      }
+    }
+    filter.checked = entry.rows.length
+    return filter.rows
   }
 
   function createActionButton(label, className, onClick) {
@@ -370,132 +365,202 @@ export function createDataTableTool({ map, crudManager, rasterGroup }) {
     return button
   }
 
-  function createFeatureRow(feature, fields) {
-    // Dựng một dòng thuộc tính cùng các thao tác xem, sửa và xóa.
-    const row = document.createElement('tr')
-    const actionCell = document.createElement('td')
-    actionCell.className = 'table-actions'
-
-    const viewButton = createActionButton('Xem', '', () => zoomToFeature(feature))
-    actionCell.appendChild(viewButton)
-
-    if (getCurrentLayer()) {
-      const layerId = getCurrentLayer().id
-      const editButton = createActionButton('Sửa', '', () => {
-        // Định vị đối tượng rồi mở phiên chỉnh sửa từ bảng.
-        zoomToFeature(feature)
-        crudManager.openFromTable('edit-vector', layerId, feature)
-      })
-      const deleteButton = createActionButton('Xóa', 'danger', () => {
-        // Định vị đối tượng rồi mở phiên xác nhận xóa từ bảng.
-        zoomToFeature(feature)
-        crudManager.openFromTable('delete-vector', layerId, feature)
-      })
-      actionCell.append(editButton, deleteButton)
-    }
-
-    row.appendChild(actionCell)
-    fields.forEach((fieldName) => {
-      const cell = document.createElement('td')
-      cell.textContent = feature.get(fieldName) ?? ''
-      row.appendChild(cell)
-    })
-
-    // Nhấp đúp vào bất kỳ ô nào cũng đưa bản đồ đến đối tượng tương ứng.
-    row.addEventListener('dblclick', () => zoomToFeature(feature))
-    return row
-  }
-
-  function renderTable() {
-    // Dựng bảng thuộc tính từ các đối tượng khớp bộ lọc.
-    tableWrap.replaceChildren()
-    const visibleFeatures = getFilteredFeatures()
-
-    if (!visibleFeatures.length) {
-      tableWrap.textContent = loadedFeatures.length
-        ? 'Không có dòng khớp bộ lọc.'
-        : 'Lớp này chưa có dữ liệu.'
-      return
-    }
-
-    const fields = getTableFields(visibleFeatures)
-    const table = document.createElement('table')
-    const header = document.createElement('thead')
-    const headerRow = document.createElement('tr')
-    const actionHeader = document.createElement('th')
-    actionHeader.textContent = 'Thao tác'
-    headerRow.appendChild(actionHeader)
-
-    fields.forEach((fieldName) => {
-      const cell = document.createElement('th')
-      cell.textContent = fieldName
-      headerRow.appendChild(cell)
-    })
-
-    header.appendChild(headerRow)
-    table.appendChild(header)
-
-    const body = document.createElement('tbody')
-    visibleFeatures.forEach((feature) => {
-      // Thêm một dòng đối tượng vào phần thân bảng.
-      body.appendChild(createFeatureRow(feature, fields))
-    })
-    table.appendChild(body)
-    tableWrap.appendChild(table)
-  }
-
-  async function loadTableData() {
-    // Tải đối tượng WFS của lớp, cập nhật bảng và trạng thái tải.
-    const layer = getCurrentLayer()
-    const version = ++tableVersion
-    loadedFeatures = []
-    status.textContent = 'Đang tải dữ liệu…'
-    tableWrap.replaceChildren()
-    clearHighlight()
-    if (!layer) {
-      status.textContent = 'Hãy bật một lớp vector trước khi xem dữ liệu.'
-      return
-    }
-
+  async function runRowAction(record, entry, action) {
+    const request = ++rowRequest
+    const isCurrent = () => request === rowRequest
+      && isVectorTableVisible()
+      && layerSelect.value === entry.layer.id
+      && vectorTables.get(entry.layer.id) === entry
     try {
-      const response = await fetch(createWfsUrl(layer), { cache: 'no-store' })
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`)
-      }
-
-      const featureCollection = await response.json()
-      if (version !== tableVersion || getCurrentLayer() !== layer) return
-      loadedFeatures = geoJsonFormat.readFeatures(featureCollection, {
+      // Bảng chỉ giữ thuộc tính. Lấy hình học của đúng một dòng khi cần thao tác.
+      const collection = await loadVectorFeatures(entry.layer, [record])
+      if (!isCurrent()) return
+      const [feature] = geoJsonFormat.readFeatures(collection, {
         dataProjection: 'EPSG:4326',
         featureProjection: map.getView().getProjection(),
       })
-      renderTable()
-      status.textContent = `Đã tải ${loadedFeatures.length} đối tượng. Dùng Xem, Sửa hoặc Xóa ngay trên từng dòng.`
+      if (!feature) throw new Error('Đối tượng không còn trong lớp dữ liệu.')
+      zoomToFeature(feature)
+      if (action) crudManager.openFromTable(action, entry.layer.id, feature)
     } catch (error) {
-      if (version !== tableVersion) return
-      status.textContent = `Không thể lấy dữ liệu WFS: ${error.message}`
+      if (isCurrent()) status.textContent = 'Không thể mở đối tượng: ' + error.message
     }
   }
 
-  panel.querySelector('[data-table-load]').addEventListener('click', loadTableData)
+  function createFeatureRow(record, entry) {
+    const row = document.createElement('tr')
+    const actionCell = document.createElement('td')
+    actionCell.className = 'table-actions'
+    actionCell.append(
+      createActionButton('Xem', '', () => runRowAction(record, entry)),
+      createActionButton('Sửa', '', () => runRowAction(record, entry, 'edit-vector')),
+      createActionButton('Xóa', 'danger', () => runRowAction(record, entry, 'delete-vector')),
+    )
+    row.appendChild(actionCell)
+    for (const field of entry.fields) {
+      const cell = document.createElement('td')
+      cell.textContent = record.properties[field] ?? ''
+      row.appendChild(cell)
+    }
+    row.addEventListener('dblclick', () => runRowAction(record, entry))
+    return row
+  }
+
+  function isVectorTableVisible() {
+    return dataType === 'vector' && panel.classList.contains('shown')
+  }
+
+  function renderTable() {
+    if (!isVectorTableVisible()) return
+    const entry = vectorTables.get(layerSelect.value)
+    const rows = entry ? getFilteredRows(entry) : []
+    const pageCount = Math.ceil(rows.length / TABLE_PAGE_SIZE)
+    if (entry && !entry.loading) tablePage = Math.min(tablePage, Math.max(0, pageCount - 1))
+    pagination.hidden = pageCount < 2 || tablePage >= pageCount
+    pageLabel.textContent = pageCount ? 'Trang ' + (tablePage + 1) + ' / ' + pageCount : ''
+    previousPage.disabled = tablePage === 0
+    nextPage.disabled = tablePage + 1 >= pageCount
+
+    if (!layerSelect.value) status.textContent = 'Hãy bật một lớp vector trước khi xem dữ liệu.'
+    else if (!entry) status.textContent = 'Đang chuẩn bị dữ liệu…'
+    else if (entry.error) status.textContent = 'Chưa tải đủ dữ liệu: ' + entry.error + ' Bấm Tải dữ liệu để thử lại.'
+    else if (entry.loading) status.textContent = 'Đang tải dữ liệu nền… Đã nhận ' + entry.rows.length + ' đối tượng.'
+    else status.textContent = 'Đã tải ' + entry.rows.length + ' đối tượng.'
+
+    const start = tablePage * TABLE_PAGE_SIZE
+    const visibleRows = rows.slice(start, start + TABLE_PAGE_SIZE)
+    if (!visibleRows.length) {
+      lastPaint = null
+      tableWrap.textContent = entry?.loading ? 'Đang chờ dữ liệu…'
+        : entry?.rows.length ? 'Không có dòng khớp bộ lọc.'
+        : entry && !entry.error ? 'Lớp này chưa có dữ liệu.' : ''
+      return
+    }
+
+    // Khi tải thêm trang WFS, giữ nguyên bảng nếu 100 dòng đang xem không đổi.
+    if (lastPaint?.entry === entry && lastPaint.firstRow === visibleRows[0] && lastPaint.count === visibleRows.length) return
+    lastPaint = { entry, firstRow: visibleRows[0], count: visibleRows.length }
+    const table = document.createElement('table')
+    const header = table.createTHead().insertRow()
+    for (const field of ['Thao tác', ...entry.fields]) {
+      const cell = document.createElement('th')
+      cell.textContent = field
+      header.appendChild(cell)
+    }
+    const body = table.createTBody()
+    for (const record of visibleRows) body.appendChild(createFeatureRow(record, entry))
+    tableWrap.replaceChildren(table)
+    tableWrap.scrollTop = 0
+  }
+
+  async function readVectorPages(entry) {
+    const { layer, controller } = entry
+    try {
+      const config = await loadVectorLayerMetadata(layer)
+      if (controller.signal.aborted) return
+      entry.fields = config.fields.map((field) => field.id)
+      const url = createWfsFeatureUrl(layer.id)
+      url.searchParams.set('version', '2.0.0')
+      url.searchParams.set('count', String(WFS_PAGE_SIZE))
+      if (entry.fields.length) url.searchParams.set('propertyName', entry.fields.join(','))
+      const seen = new Set()
+      let offset = 0
+
+      // Cộng số dòng thực tế, vì GeoServer có thể trả ít hơn kích thước yêu cầu.
+      while (!controller.signal.aborted) {
+        url.searchParams.set('startIndex', String(offset))
+        const response = await fetch(url, { cache: 'no-store', signal: controller.signal })
+        if (!response.ok) throw new Error('WFS HTTP ' + response.status)
+        const data = await response.json()
+        if (controller.signal.aborted) return
+        const page = data.features
+        if (!Array.isArray(page)) throw new Error('WFS không trả về danh sách đối tượng.')
+        const total = Number(data.numberMatched ?? data.totalFeatures ?? 'unknown')
+        if (!page.length) {
+          if (Number.isFinite(total) && offset < total) throw new Error('GeoServer chưa trả đủ số dòng.')
+          break
+        }
+
+        for (const record of page) {
+          // Dừng nếu máy chủ lặp trang, tránh nạp trùng hoặc chạy mãi.
+          if (record.id && seen.has(record.id)) throw new Error('GeoServer trả về đối tượng trùng giữa các trang.')
+          if (record.id) seen.add(record.id)
+          entry.rows.push({ id: record.id, properties: record.properties || {} })
+        }
+        offset += page.length
+        if (layerSelect.value === layer.id) renderTable()
+        if (Number.isFinite(total) && offset >= total) break
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) entry.error = error.message
+    } finally {
+      entry.loading = false
+      if (!controller.signal.aborted && layerSelect.value === layer.id) renderTable()
+    }
+  }
+
+  function loadVectorTable(layer, retry = false) {
+    const cached = vectorTables.get(layer.id)
+    if (cached && !(retry && cached.error)) return cached
+    const entry = { layer, rows: [], fields: [], loading: true, error: '', controller: new AbortController() }
+    vectorTables.set(layer.id, entry)
+    entry.done = readVectorPages(entry)
+    return entry
+  }
+
+  async function preloadVectorTables() {
+    if (preloading) return
+    preloading = true
+    try {
+      // Nạp lần lượt các lớp đang bật để dành tài nguyên cho việc mở bản đồ.
+      // Khi người dùng chọn lớp khác, lớp đó có thể bắt đầu tải ngay.
+      let layer = getEnabledVectorConfigs().find((config) => !vectorTables.has(config.id))
+      while (layer) {
+        await loadVectorTable(layer).done
+        layer = getEnabledVectorConfigs().find((config) => !vectorTables.has(config.id))
+      }
+    } finally {
+      preloading = false
+    }
+  }
+
+  function loadTableData(retry = false) {
+    const layer = getCurrentLayer()
+    if (layer) loadVectorTable(layer, retry)
+    renderTable()
+  }
+
+  panel.querySelector('[data-table-load]').addEventListener('click', () => loadTableData(true))
+  previousPage.addEventListener('click', () => {
+    tablePage -= 1
+    renderTable()
+  })
+  nextPage.addEventListener('click', () => {
+    tablePage += 1
+    renderTable()
+  })
   panel.querySelector('[data-table-add]').addEventListener('click', () => {
     // Khi nhấp chuột: mở phiên sửa/xóa từ bảng dữ liệu và giữ bảng đang xem.
     const layer = getCurrentLayer()
     if (layer) crudManager.openFromTable('add-vector', layer.id)
   })
 
-  filterInput.addEventListener('input', renderTable)
+  filterInput.addEventListener('input', () => {
+    tablePage = 0
+    lastPaint = null
+    renderTable()
+  })
   layerSelect.addEventListener('change', () => {
-    tableVersion += 1
-    // Xóa dữ liệu lớp cũ và chờ tải lớp vừa chọn.
-    loadedFeatures = []
+    rowRequest += 1
+    tablePage = 0
     filterInput.value = ''
-    tableWrap.replaceChildren()
-    status.textContent = 'Chọn “Tải dữ liệu” để xem lớp mới.'
+    clearHighlight()
+    loadTableData()
   })
 
   async function selectDataType(type) {
     // Chuyển trang dữ liệu vector/raster và tải nội dung tương ứng.
+    rowRequest += 1
     dataType = type
     typeButtons.forEach((button) => button.classList.toggle('active', button.dataset.tableType === type))
     const isRaster = type === 'raster'
@@ -523,38 +588,50 @@ export function createDataTableTool({ map, crudManager, rasterGroup }) {
   panel.querySelector('[data-raster-zoom]').addEventListener('click', zoomToRaster)
   map.on('singleclick', identifyRasterPixel)
 
-  // Sau CRUD, bảng đang mở sẽ tự tải lại để hiển thị dữ liệu mới nhất.
-  window.addEventListener('ptn-data-changed', () => {
-    // Hủy dữ liệu cũ kể cả khi panel đang đóng, tránh mở lại thấy thông tin cũ.
-    tableVersion += 1
+  window.addEventListener('ptn-data-changed', (event) => {
+    if (event.detail?.kind === 'vector') {
+      const layer = MAP_LAYER_CONFIGS.find((config) => config.id === event.detail.layerId)
+      if (!layer) return
+      // Hủy lần nạp cũ và đọc lại lớp vừa sửa ngay cả khi bảng đang đóng.
+      vectorTables.get(layer.id)?.controller.abort()
+      vectorTables.delete(layer.id)
+      if (layerSelect.value === layer.id) {
+        rowRequest += 1
+        clearHighlight()
+      }
+      loadVectorTable(layer)
+      if (layerSelect.value === layer.id) renderTable()
+      return
+    }
+
     rasterVersion += 1
     pixelVersion += 1
-    loadedFeatures = []
     rasters = []
-    clearHighlight()
-    tableWrap.replaceChildren()
     rasterDetails.replaceChildren()
     rasterPixel.textContent = 'Dữ liệu đã thay đổi. Bấm bản đồ để đọc giá trị mới.'
-    if (panel.classList.contains('shown')) {
-      if (dataType === 'vector') loadTableData()
-      else loadRasters().catch((error) => setRasterStatus(error.message))
+    if (panel.classList.contains('shown') && dataType === 'raster') {
+      loadRasters().catch((error) => setRasterStatus(error.message))
     }
   })
   window.addEventListener('ptn-visible-layers-changed', () => {
-    tableVersion += 1
-    rasterVersion += 1
+    const previous = layerSelect.value
     pixelVersion += 1
-    loadedFeatures = []
-    clearHighlight()
-    tableWrap.replaceChildren()
     syncLayerOptions()
+    if (previous !== layerSelect.value) {
+      tablePage = 0
+      rowRequest += 1
+      clearHighlight()
+      if (isVectorTableVisible()) loadTableData()
+    }
     renderRasterDetails()
     if (!getCurrentRaster()) setRasterStatus('Hãy bật một lớp raster để xem dữ liệu.')
-    if (panel.classList.contains('shown')) {
-      if (dataType === 'vector') loadTableData()
-      else loadRasters().catch((error) => setRasterStatus(error.message))
+    if (panel.classList.contains('shown') && dataType === 'raster') {
+      loadRasters().catch((error) => setRasterStatus(error.message))
     }
+    preloadVectorTables()
   })
+
+  preloadVectorTables()
 
   return {
     open() {
@@ -569,6 +646,7 @@ export function createDataTableTool({ map, crudManager, rasterGroup }) {
       }
     },
     close() {
+      rowRequest += 1
       pixelVersion += 1
       lastRasterPoint = null
       // Đóng chức năng xem bảng dữ liệu và metadata raster và dọn trạng thái tạm liên quan.

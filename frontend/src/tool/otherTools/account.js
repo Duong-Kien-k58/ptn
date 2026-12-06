@@ -1,5 +1,8 @@
 // Tài khoản: đăng nhập, đăng ký, hồ sơ, mật khẩu và điều phối hộp thoại.
-import { requestJson } from '../apiClient.js'
+import { requestJson } from './apiClient.js'
+
+const MAX_AVATAR_SIZE = 50 * 1024 * 1024
+const AVATAR_SIZE_ERROR = 'Ảnh đại diện không được vượt quá 50 MB.'
 
 // Hàm tạo input dùng chung; escape giá trị trước khi đưa vào HTML.
 export function escapeHtml(value = '') {
@@ -66,7 +69,7 @@ export const profileView = {
   title: 'Thông tin cá nhân', intro: 'Cập nhật thông tin để hồ sơ luôn chính xác.', submitLabel: 'Lưu thay đổi',
   renderFields(profile) {
     // Dựng các ô nhập cho biểu mẫu hồ sơ cá nhân.
-    const avatar = `<label class="auth-avatar-field"><img class="auth-avatar-preview" data-avatar-preview ${profile.avatar ? `src="${escapeHtml(profile.avatar)}"` : ''} alt="Ảnh đại diện"><span>Nhấn để chọn ảnh đại diện<br><small>PNG, JPG hoặc JPEG · tối đa 2 MB</small></span><input name="avatar" type="file" accept="image/png,image/jpeg"></label>`
+    const avatar = `<label class="auth-avatar-field"><img class="auth-avatar-preview" data-avatar-preview ${profile.avatar ? `src="${escapeHtml(profile.avatar)}"` : ''} alt="Ảnh đại diện"><span>Nhấn để chọn ảnh đại diện<br><small>PNG, JPG hoặc JPEG · tối đa 50 MB</small></span><input name="avatar" type="file" accept="image/png,image/jpeg"></label>`
     return avatar
       + field('full_name', 'Họ và tên', 'text', 'name', true, profile.full_name)
       + field('student_code', 'Mã học viên', 'text', 'off', false, profile.student_code)
@@ -75,7 +78,7 @@ export const profileView = {
       + field('email', 'Email', 'email', 'email', true, profile.email)
   },
   submit(formData) {
-    // Gửi dữ liệu hồ sơ cá nhân tới API Django.
+    if (formData.get('avatar')?.size > MAX_AVATAR_SIZE) throw new Error(AVATAR_SIZE_ERROR)
     return requestJson('/api/auth/profile/', { method: 'POST', body: formData })
   },
 }
@@ -124,6 +127,7 @@ export function createAuthUi() {
   const avatar = document.querySelector('[data-account-toggle]')
   const popup = document.querySelector('[data-account-popup]')
   let currentUser = null
+  let avatarPreviewUrl = ''
 
   function initials(name) {
     // Lấy chữ cái đầu của hai phần tên cuối để làm ảnh đại diện dự phòng.
@@ -234,11 +238,29 @@ export function createAuthUi() {
       showPasswordResetNotice()
     }
   })
+  function clearAvatarPreview() {
+    if (!avatarPreviewUrl) return
+    URL.revokeObjectURL(avatarPreviewUrl)
+    avatarPreviewUrl = ''
+  }
+  dialog.addEventListener('close', clearAvatarPreview)
   dialog.addEventListener('change', (event) => {
-    // Hiển thị ảnh đại diện vừa chọn trước khi lưu hồ sơ.
     if (event.target.name !== 'avatar') return
     const file = event.target.files[0]
-    if (file) dialog.querySelector('[data-avatar-preview]').src = URL.createObjectURL(file)
+    const tooLarge = file?.size > MAX_AVATAR_SIZE
+    const status = dialog.querySelector('[data-auth-status]')
+    status.textContent = tooLarge ? AVATAR_SIZE_ERROR : ''
+    status.classList.toggle('error', tooLarge)
+    clearAvatarPreview()
+    const preview = dialog.querySelector('[data-avatar-preview]')
+    if (file && !tooLarge) {
+      avatarPreviewUrl = URL.createObjectURL(file)
+      preview.src = avatarPreviewUrl
+    } else if (currentUser?.avatar) {
+      preview.src = currentUser.avatar
+    } else {
+      preview.removeAttribute('src')
+    }
   })
   dialog.addEventListener('submit', async (event) => {
     // Gửi biểu mẫu tài khoản và cập nhật trạng thái đăng nhập.

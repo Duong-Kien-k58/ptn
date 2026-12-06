@@ -25,6 +25,8 @@ from django.views.decorators.http import require_http_methods, require_POST
 from .models import UserProfile
 from .permissions import admin_required
 
+MAX_AVATAR_SIZE = 50 * 1024 * 1024
+
 
 # Đọc đầu vào, kiểm tra hồ sơ và xử lý ảnh đại diện.
 def read_json(request):
@@ -64,7 +66,7 @@ def current_profile(request):
 
 
 def validate_avatar(upload):
-    """Kiểm tra đuôi, chữ ký tệp và giới hạn 2 MB; đọc xong phải trả con trỏ về đầu."""
+    """Kiểm tra định dạng và dung lượng; trả con trỏ về đầu trước khi lưu."""
     extension = Path(upload.name).suffix.lower()
     signature = upload.read(12)
     upload.seek(0)
@@ -72,8 +74,8 @@ def validate_avatar(upload):
     is_jpeg = extension in {".jpg", ".jpeg"} and signature.startswith(b"\xff\xd8\xff")
     if not is_png and not is_jpeg:
         return "Chỉ hỗ trợ ảnh PNG, JPG hoặc JPEG hợp lệ."
-    if upload.size > 2 * 1024 * 1024:
-        return "Ảnh đại diện không được vượt quá 2 MB."
+    if upload.size > MAX_AVATAR_SIZE:
+        return "Ảnh đại diện không được vượt quá 50 MB."
     return None
 
 

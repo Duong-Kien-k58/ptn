@@ -8,9 +8,9 @@ import Point from 'ol/geom/Point.js'
 import VectorLayer from 'ol/layer/Vector.js'
 import VectorSource from 'ol/source/Vector.js'
 import { Circle as CircleStyle, Fill, Stroke, Style } from 'ol/style.js'
-import { GEOSERVER_CONFIG, MAP_LAYER_CONFIGS, loadVectorLayerMetadata, loadVectorFeatures, fetchWms, getEnabledMapLayers } from '../map/map.js'
-import { requestJson } from './apiClient.js'
-import { createToolPanel, showToolPanel } from './panelUtils.js'
+import { GEOSERVER_CONFIG, createWfsFeatureUrl, MAP_LAYER_CONFIGS, loadVectorLayerMetadata, loadVectorFeatures, fetchWms, getEnabledMapLayers } from '../../map/map.js'
+import { requestJson } from '../otherTools/apiClient.js'
+import { createToolPanel, requestToolPanelClose, showToolPanel } from '../otherTools/panelUtils.js'
 
 function addVector({ layer, payload }) {
   // Gửi thuộc tính và GeoJSON để Django thêm đối tượng.
@@ -30,21 +30,6 @@ function deleteVector({ layer, featureId }) {
 const geoJsonFormat = new GeoJSON()
 const SNAP_FEATURE_LIMIT = 5000
 const FEATURE_INFO_LIMIT = 20
-
-// WFS chỉ dùng để đọc feature phục vụ chọn và bắt dính. CRUD đi qua Django API.
-function createWfsUrl(layer) {
-  // Dựng URL GetFeature để lấy đối tượng của lớp qua WFS.
-  const url = new URL(GEOSERVER_CONFIG.wfsUrl, window.location.origin)
-  url.search = new URLSearchParams({
-    service: 'WFS',
-    version: '1.0.0',
-    request: 'GetFeature',
-    typeName: `${GEOSERVER_CONFIG.workspace}:${layer.id}`,
-    outputFormat: 'application/json',
-    maxFeatures: String(SNAP_FEATURE_LIMIT),
-  })
-  return url
-}
 
 // GeoServer có thể trả gid, id, hoặc mã dạng "ptn:nenbien.12".
 function getFeatureId(feature) {
@@ -322,7 +307,7 @@ export function createCrudManager({ map }) {
     const loadingResults = await Promise.allSettled(
       visibleLayers.map(async (layer) => {
         // Tải và chuyển đối tượng WFS thành nguồn bắt dính.
-        const response = await fetch(createWfsUrl(layer), { cache: 'no-store' })
+        const response = await fetch(createWfsFeatureUrl(layer.id, SNAP_FEATURE_LIMIT), { cache: 'no-store' })
         if (!response.ok) {
           throw new Error(`WFS ${layer.id}: HTTP ${response.status}`)
         }
@@ -605,9 +590,7 @@ export function createCrudManager({ map }) {
 
     const cancelButton = createButton('Hủy', 'secondary')
     cancelButton.addEventListener('click', () => {
-      // Khi nhấp chuột: xóa trạng thái chọn/vẽ và khôi phục vùng thao tác crud.
-      resetWorkspace()
-      panel.classList.remove('shown')
+      requestToolPanelClose(panel)
     })
     actionArea.append(startButton, cancelButton)
   }
@@ -881,11 +864,10 @@ export function createCrudManager({ map }) {
       }
 
       restoreSelectedFeatureToWms()
-      resetWorkspace()
+      if (openedFromTable) requestToolPanelClose(panel)
+      else resetWorkspace()
       window.dispatchEvent(new CustomEvent('ptn-data-changed', { detail: { kind: 'vector', layerId: layer.id } }))
-      if (openedFromTable) {
-        panel.classList.remove('shown')
-      } else {
+      if (!openedFromTable) {
         setStatus('Đã lưu thay đổi. Lớp bản đồ đã được làm mới.')
       }
     } catch (error) {
@@ -920,7 +902,7 @@ export function createCrudManager({ map }) {
   async function open(nextAction, layerId = null, feature = null, keepTableOpen = false) {
     // Mở chức năng thêm, sửa, xóa dữ liệu vector và chuẩn bị trạng thái cần thiết.
     document.dispatchEvent(new CustomEvent('ptn-tool-activate', {
-      detail: { name: 'crud', preserveDataTool: keepTableOpen ? 'data-view' : null },
+      detail: { name: keepTableOpen ? 'crud' : nextAction, preserveDataTool: keepTableOpen ? 'data-view' : null },
     }))
     openedFromTable = keepTableOpen
     currentAction = nextAction.replace('-vector', '')

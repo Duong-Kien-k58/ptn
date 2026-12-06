@@ -319,6 +319,20 @@ export async function loadVectorLayerMetadata(config) {
   return vectorMetadataRequests.get(config.id)
 }
 
+// Mỗi công cụ tự chọn giới hạn. Bỏ qua maxFeatures nếu công cụ không đặt giới hạn.
+export function createWfsFeatureUrl(layerId, maxFeatures) {
+  const url = new URL(GEOSERVER_CONFIG.wfsUrl, window.location.origin)
+  url.search = new URLSearchParams({
+    service: 'WFS', version: '1.0.0', request: 'GetFeature',
+    typeName: `${GEOSERVER_CONFIG.workspace}:${layerId}`,
+    outputFormat: 'application/json',
+  })
+  if (maxFeatures !== undefined) {
+    url.searchParams.set('maxFeatures', String(maxFeatures))
+  }
+  return url
+}
+
 export async function loadVectorFeatures(config, hits) {
   // WMS chỉ xác định mã tại điểm nhấp; hình học và thuộc tính đọc lại từ WFS.
   if (!hits.length) return { type: 'FeatureCollection', features: [] }
@@ -326,13 +340,9 @@ export async function loadVectorFeatures(config, hits) {
   if (featureIds.some((id) => typeof id !== 'string' || !id)) {
     throw new Error('GeoServer chưa cung cấp mã định danh để đọc đối tượng qua WFS.')
   }
-  const url = new URL(GEOSERVER_CONFIG.wfsUrl, window.location.origin)
-  url.search = new URLSearchParams({
-    service: 'WFS', version: '1.0.0', request: 'GetFeature',
-    typeName: `${GEOSERVER_CONFIG.workspace}:${config.id}`,
-    featureID: featureIds.join(','), maxFeatures: String(featureIds.length),
-    outputFormat: 'application/json', srsName: 'EPSG:4326',
-  })
+  const url = createWfsFeatureUrl(config.id, featureIds.length)
+  url.searchParams.set('featureID', featureIds.join(','))
+  url.searchParams.set('srsName', 'EPSG:4326')
   const response = await fetch(url, { cache: 'no-store' })
   if (!response.ok) throw new Error(`WFS ${config.title}: HTTP ${response.status}`)
   const collection = await response.json()

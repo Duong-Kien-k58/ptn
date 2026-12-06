@@ -1,6 +1,6 @@
 // Nhóm 4: tìm tài khoản và đổi vai trò; Django luôn kiểm tra quyền quản trị.
-import { createToolPanel, showToolPanel } from '../panelUtils.js'
-import { requestJson } from '../apiClient.js'
+import { createToolPanel, showToolPanel } from '../otherTools/panelUtils.js'
+import { requestJson } from '../otherTools/apiClient.js'
 
 export function createUserManagement({ getCurrentUser }) {
   // Quản lý tìm tài khoản và cập nhật vai trò qua API Django.
@@ -153,7 +153,6 @@ export function createUserManagement({ getCurrentUser }) {
   return {
     open() {
       // Mở chức năng quản lý tài khoản và vai trò và chuẩn bị trạng thái cần thiết.
-      document.dispatchEvent(new CustomEvent('ptn-tool-activate', { detail: { name: 'admin-users' } }))
       showToolPanel(panel)
       if (!isUpdating) loadUsers()
     },

@@ -5,7 +5,7 @@ import Point from 'ol/geom/Point.js'
 import VectorLayer from 'ol/layer/Vector.js'
 import VectorSource from 'ol/source/Vector.js'
 import { Circle as CircleStyle, Fill, Stroke, Style } from 'ol/style.js'
-import { createToolPanel } from '../panelUtils.js'
+import { createToolPanel } from './panelUtils.js'
 
 const PLACES = {
   'hà nội': [105.8342, 21.0278],

@@ -6,7 +6,7 @@ import { unByKey } from 'ol/Observable.js'
 import VectorLayer from 'ol/layer/Vector.js'
 import VectorSource from 'ol/source/Vector.js'
 import { Circle as CircleStyle, Fill, Stroke, Style } from 'ol/style.js'
-import { createToolPanel } from '../panelUtils.js'
+import { createToolPanel } from './panelUtils.js'
 import { getLength, getArea } from 'ol/sphere.js'
 
 export function formatLength(length) {

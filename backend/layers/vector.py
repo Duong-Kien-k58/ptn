@@ -34,8 +34,8 @@ LAYER_CONFIG = {
     "qlo": layer("qlo", "MultiLineString", ["td", "bientap"]),
     "tinhlo": layer("tinhlo", "MultiLineString", ["tenduong", "loaiduong", "tdg"]),
     "duongsat": layer("duongsat", "MultiLineString", ["name", "fclass", "osm_id", "bridge", "tunnel", "code", "layer"]),
-    "song1net": layer("song1net", "MultiLineString", ["ten", "chdai", "tyle"]),
-    "song2net": layer("song2net", "MultiPolygon", ["ma_tinh", "ten_tinh", "sap_nhap", "quy_mo", "tru_so", "loai", "cap", "stt", "dtich_km2", "dan_so", "matdo_km2"]),
+    "song1net": layer("song1net", "MultiLineString", ["osm_id", "code", "fclass", "width", "name"]),
+    "song2net": layer("song2net", "MultiPolygon", ["osm_id", "code", "fclass", "name"]),
     "duongbobien": layer("duongbobien", "MultiLineString", ["left_fid", "right_fid"]),
 }
 
@@ -43,10 +43,10 @@ NUMERIC_FIELDS = {
     "tthc": {"stt", "kinhdo", "vido"},
     "vn_tinh": {"cap", "stt", "dtich_km2", "dan_so", "matdo_km2"},
     "vn_xa": {"cap", "stt", "dtich_km2", "dan_so", "matdo_km2"},
-    "song2net": {"cap", "stt", "dtich_km2", "dan_so", "matdo_km2"},
+    "song2net": {"code"},
     "qlo": {"bientap"},
     "duongsat": {"code", "layer"},
-    "song1net": {"chdai", "tyle"},
+    "song1net": {"code", "width"},
     "duongbobien": {"left_fid", "right_fid"},
 }
 

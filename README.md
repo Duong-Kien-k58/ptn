@@ -1,122 +1,319 @@
 # PTN WebGIS
 
-PTN WebGIS chạy trực tiếp trên máy, theo mô hình quen thuộc của `LapTrinhGis`:
+Ứng dụng thực hành WebGIS chạy trên máy Windows:
 
-`OpenLayers (Vite) → WFS/WMS (GeoServer) → Django API → PostGIS`
+`OpenLayers (Vite) → WMS/WFS (GeoServer) → Django API → PostGIS`
 
-Docker không còn là một phần của dự án. Hệ thống chạy trực tiếp bằng Vite, Django, GeoServer và PostgreSQL/PostGIS trên máy cục bộ.
+WMS hiển thị bản đồ; WFS đọc đối tượng; thêm/sửa/xóa vector đi qua Django.
+Dự án không dùng Docker hoặc WFS-T.
 
-## Chuẩn bị dữ liệu
+## 1. Chuẩn bị máy mới
 
-1. Tạo một database PostgreSQL/PostGIS mới trên máy.
-2. Khôi phục bản sao lưu của database `webgis` vào database mới đó.
-3. Tạo workspace và các layer tương ứng trên GeoServer cục bộ, trỏ đến database vừa khôi phục.
-4. Sao chép `.env.example` thành `.env`, rồi điền tên database, tài khoản PostgreSQL và tài khoản GeoServer của máy.
+Cài các thành phần sau:
 
-Các tên layer trong `frontend/src/map/map.js` và `backend/layers/vector.py` phải khớp workspace/layer đã xuất bản trong GeoServer.
-
-## Chạy backend
-
-```powershell
-cd backend
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-python manage.py migrate
-python manage.py check
-python manage.py runserver
-```
-
-Backend mặc định chạy tại `http://localhost:8000`.
-
-## Chạy frontend
-
-```powershell
-cd frontend
-npm install
-npm run dev
-```
-
-Frontend chạy tại `http://localhost:5173`. Vite chuyển tiếp `/api` tới Django và `/geoserver` tới GeoServer cục bộ (`http://localhost:8080`).
-
-## Giữ frontend và backend hoạt động khi phát triển
-
-Chạy backend và frontend trong **hai terminal riêng**. Không đóng terminal tương ứng khi vẫn muốn dịch vụ tiếp tục hoạt động.
-
-```powershell
-# Terminal Backend
-cd backend
-.\.venv\Scripts\python.exe manage.py runserver
-```
-
-```powershell
-# Terminal Frontend
-cd frontend
-npm run dev
-```
-
-- Lệnh backend ở trên dùng trực tiếp Python trong `.venv`, không cần kích hoạt môi trường hoặc đổi ExecutionPolicy. Nếu dùng `python manage.py runserver`, cần kích hoạt `.venv` trước.
-- Django và Vite được thiết kế tiếp tục chạy cho đến khi người dùng nhấn `Ctrl+C`, đóng terminal, tắt máy hoặc có lỗi khởi động.
-- Cấu hình Vite bật `CI=true` riêng khi chạy dev/preview để không tự thoát nếu đầu vào terminal (`stdin`) bị đóng. Các phím tắt terminal `h/r/q` không bật; dùng `Ctrl+C` để dừng. Tự cập nhật giao diện khi sửa code vẫn hoạt động. Vite giữ log trên terminal bằng `clearScreen: false`.
-- Nếu thấy lỗi cổng đã được sử dụng, kiểm tra xem một phiên backend (`8000`) hoặc frontend (`5173`) khác có đang chạy hay không trước khi mở thêm phiên mới.
-- Khi dịch vụ tự dừng, giữ lại những dòng cuối trong terminal để xác định nguyên nhân. Thông báo `ERR_CONNECTION_REFUSED` trong trình duyệt chỉ cho biết không kết nối được dịch vụ, không cho biết vì sao tiến trình đã dừng.
-- Địa chỉ kiểm tra nhanh: `http://localhost:8000/api/health/` cho backend và `http://localhost:5173` cho frontend.
-
-## Lưu ý
-
-- Hệ thống có đăng ký, đăng nhập, hồ sơ cá nhân, đổi mật khẩu và phân quyền `student`/`admin`. Các API thêm, sửa, xóa dữ liệu vector và raster yêu cầu quyền quản trị viên.
-- Migration chỉ quản lý tài khoản và metadata của ứng dụng. Không dùng migration để tạo lại các bảng dữ liệu GIS; dự án sử dụng các bảng PostGIS đã được khôi phục.
-
-## Tìm và sửa chức năng frontend
-
-Các chức năng được nối với mã menu trong `frontend/src/main.js`. Những menu chỉ khác loại dữ liệu hoặc tham số dùng chung một bộ xử lý; không cần một file chuyển tiếp cho mỗi nút.
-
-| File/thư mục trong `frontend/src/tool/` | Trách nhiệm |
+| Thành phần | Phiên bản/cấu hình |
 | --- | --- |
-| `crudManager.js` | Chọn/vẽ đối tượng, biểu mẫu thuộc tính, API thêm/sửa/xóa vector và làm mới WMS |
-| `rasterManager.js` | Biểu mẫu, preview GeoTIFF, API thêm/sửa/xóa và đồng bộ danh sách raster |
-| `dataManagement/searchData.js` | Tìm thuộc tính và định vị đối tượng qua WFS |
-| `dataManagement/viewData.js` | Bảng dữ liệu vector và thông tin/pixel raster |
-| `layerStyleTool.js` | Cấu hình tám menu trình bày, dựng SLD, kiểm tra WMS và lưu style trong trình duyệt |
-| `layerOverviewTool.js` | Bản đồ tổng quan vector/raster |
-| `mapConfiguration/systemSettings.js` | Cấu hình hệ thống và sáu cấu hình hiển thị theo loại lớp |
-| `mapConfiguration/userManagement.js` | Quản lý tài khoản và phân quyền |
-| `otherTools/layerCatalog.js` | Mục lục lớp và cấu hình tám menu bật/tắt theo loại dữ liệu |
-| `otherTools/identify.js` | Tra cứu vector/pixel raster và tô sáng đối tượng |
-| `otherTools/account.js` | Đăng nhập, đăng ký, hồ sơ, đổi mật khẩu, đăng xuất |
-| `otherTools/measurement.js` | Đo khoảng cách, diện tích và nét vẽ tạm |
-| `otherTools/mapControls.js` | Phóng to, thu nhỏ, về Việt Nam và toàn màn hình |
-| `otherTools/mapInfo.js` | Tọa độ WGS84/VN2000, tỷ lệ và thống kê lớp |
-| `otherTools/ui.js` | Toolbar, tìm công cụ, menu accordion và thông báo |
-| `otherTools/locationSearch.js` | Tìm vị trí theo địa danh hoặc tọa độ |
-| `otherTools/support.js` | Hướng dẫn và kiểm tra dịch vụ |
-| `apiClient.js`, `panelUtils.js` | Gửi API/CSRF và quản lý panel |
+| Git | Dùng để clone và cập nhật mã nguồn |
+| Python | 3.12, 3.13 hoặc 3.14; máy phát triển dùng 3.14 |
+| Node.js | Có thể dùng 24.x như máy phát triển; Vite yêu cầu 20.19+ hoặc 22.12+ |
+| PostgreSQL | 17.x, kèm pgAdmin và PostGIS tương thích |
+| GeoServer | Cài Java đúng yêu cầu của phiên bản GeoServer đã chọn; cổng 8080 |
+| Trình duyệt | Edge hoặc Chrome |
 
-Cấu hình lớp, URL WMS/WFS và khởi tạo OpenLayers nằm trong `frontend/src/map/map.js`. Khi nhấp bản đồ, WMS GetFeatureInfo xác định mã đối tượng; vector được đọc lại qua WFS với `EPSG:4326` trước khi tra cứu hoặc sửa/xóa. Raster đọc giá trị pixel qua WMS. CRUD gửi tới Django, ghi PostGIS rồi làm mới WMS; không dùng WFS-T.
+Django dùng nhánh 6.0 theo `backend/requirements.txt`.
+Máy phát triển hiện dùng GeoServer 2.21.0; các phiên bản GeoServer khác cần
+kiểm tra lại WMS/WFS và SLD sau triển khai. Đối chiếu yêu cầu Java tại
+[tài liệu GeoServer](https://docs.geoserver.org/latest/en/user/installation/).
+Yêu cầu Python: [Django 6.0](https://docs.djangoproject.com/en/6.0/releases/6.0/#python-compatibility).
+Yêu cầu Node.js: [Vite](https://vite.dev/guide/).
 
-Quy ước đọc và sửa code:
+Hướng dẫn này dành cho chạy thực hành cục bộ trên máy mới.
 
-- Bắt đầu từ mã `data-section` hoặc `data-crud-action` trong `frontend/index.html`, theo `createFeatureRegistry()` trong `main.js` tới bộ xử lý tương ứng.
-- Tên file và hàm dùng tiếng Anh; ghi chú tiếng Việt giải thích quy tắc, công thức, đơn vị hoặc lý do xử lý, tránh nhắc lại lệnh hiển nhiên.
-- `open()` mở chức năng; `close()` đóng và dọn tương tác. Chọn/vẽ hoặc preview chưa ghi database.
-- `ptn-tool-activate` đóng công cụ xung đột; `ptn-data-changed` thông báo dữ liệu đã lưu. Giữ mã menu và khóa lưu style để nhận diện cấu hình cũ.
-- Dùng lại file hiện có; giữ bộ xử lý lớn riêng theo trách nhiệm, tránh gộp cưỡng ép. Sau khi sửa, chạy build và kiểm tra chức năng liên quan.
+## 2. Lấy mã nguồn và chép dữ liệu
 
-“Quên mật khẩu” hiện có hướng dẫn, chưa có luồng gửi email đặt lại mật khẩu. Cấu hình trình bày và khung nhìn lưu trong trình duyệt bằng `localStorage`; không tự ghi cấu hình máy chủ hoặc style lên GeoServer.
+Ví dụ dùng `C:\PTN` làm thư mục gốc trên máy mới:
 
-## Database PTN sau khi chuyển dữ liệu
+```powershell
+New-Item -ItemType Directory -Path C:\PTN -Force
+Set-Location C:\PTN
+git clone https://github.com/Duong-Kien-k58/ptn.git
+Set-Location C:\PTN\ptn
+```
 
-- Django và PostGIS Store trong workspace GeoServer `ptn` cùng trỏ tới database `ptn`, schema `public`.
-- Lớp điểm hành chính dùng `tthc` (34 điểm), với các trường `tentinh`, `tinhly`, `nguontd`, `loaidiem`.
-- PTN sử dụng 9 lớp vector cùng WGS84 (`EPSG:4326`): `khung25k`, `nenbien`, `nuocngoai`, `qlo`, `ranhgioi`, `tinhlo`, `tthc`, `vn_tinh`, `vn_xa`. Lớp ranh giới tỉnh chính thức là `vn_tinh`; `ranhgioi` là lớp ranh giới tổng hợp chỉ đọc, mặc định tắt. Giữ riêng bảng chỉ mục ảnh `fast_alpha`; bảng này không thuộc bộ mẫu vector.
-- Bộ mẫu chỉ giữ `.shp`, `.shx`, `.dbf`, `.prj`, `.cpg` cho mỗi lớp. Phép chuyển của `nenbien` dùng VN-2000/UTM 48N (`EPSG:3405`); `tinhlo` dùng WGS84/UTM 48N (`EPSG:32648`). Không gán VN-2000 cho dữ liệu tỉnh lộ vì sẽ làm lệch vị trí. Bản ghi tỉnh lộ không có hình học được giữ nguyên, không tự xóa thuộc tính.
-- `user_profiles` do migration của app `accounts` quản lý. Migration tạo hồ sơ cho tài khoản đã có; tài khoản superuser giữ quyền quản trị. Đăng nhập lần đầu cũng bổ sung hồ sơ nếu tài khoản được tạo từ terminal.
-- `raster_metadata` là nguồn danh sách raster cho giao diện. Có 36 raster sau chuyển đổi: ảnh VN25K, DEM Việt Nam và 34 DEM tỉnh. Migration `layers.0001_squashed_0004` gộp bước tạo bảng, bổ sung trường và chuẩn hóa metadata kế thừa.
-- Tên raster và CoverageStore có thể khác nhau: `fast_alpha` dùng `anh25k`, `SRTM_30_VN_UTM` dùng `demvn`; các DEM tỉnh dùng store cùng tên. Liên kết này được lưu trong `technical_metadata.coverage_store`.
-- Style mặc định của bộ DEM là `ptn:dem`, định dạng GeoServer CSS, cùng thang màu 186 mốc với `LapTrinhGis`. Style này được lưu trên GeoServer; thay đổi style cần thực hiện trên GeoServer, không tự đồng bộ khi chạy Vite.
-- Các lớp raster tham chiếu file nguồn hiện có trên máy; backup PostgreSQL không chứa GeoTIFF/DEM hoặc cấu hình GeoServer. Không đổi vị trí/xóa các file nguồn khi vẫn sử dụng chúng.
-- Web thay tệp cho store GeoTIFF đơn, không thay ImageMosaic bằng một tệp TIFF. Xóa raster gỡ cấu hình GeoServer và metadata; giữ file nguồn trên đĩa.
-- Sau khi cập nhật code, chạy `migrate` bình thường, không dùng `--fake`. App `layers` chỉ giữ `0001_squashed_0004.py`; thuộc tính `replaces` nhận diện đủ bốn migration cũ đã áp dụng để không tạo lại bảng hoặc chạy lại bước chuyển dữ liệu. Giữ các bản ghi lịch sử cũ trong `django_migrations` để tương thích bản sao lưu. Database mới chạy migration gộp để tạo bảng và khai báo hai raster ban đầu. Nếu database khác mới áp dụng một phần chuỗi cũ, cần dùng phiên bản code cũ chạy hết `layers.0004` trước khi chuyển sang bản gộp.
-- Đã bỏ các bảng dựng/lưu trữ cũ đã duyệt, `mygis_project` trống và `django_admin_log`; giữ lịch sử migration. Việc dọn bản database này không tự chạy lại khi khởi động ứng dụng.
+Chép nguyên bộ dữ liệu đã chốt sang `C:\PTN\dulieumau`, giữ cấu trúc:
 
-Cấu hình GeoServer, danh sách lớp, hàm tạo lớp và khởi tạo bản đồ được đặt chung trong `frontend/src/map/map.js`, chia thành hai phần có ghi chú.
+```text
+C:\PTN\
+  ptn\                  # Mã nguồn clone từ GitHub
+  dulieumau\
+    HDSD.txt
+    ptn.backup
+    Vector\             # 12 lớp Shapefile, 88.103 đối tượng
+    styles\             # 12 SLD vector
+    Raster\
+      BanDo\            # 2 TIFF
+      HangKhong\        # 2 TIFF
+      VeTinh\           # 16 TIFF
+      DEM\
+        DEMVN\          # 1 SRTM 30 m và các file phụ trợ
+        DEM_10M\        # 8 DEM tỉnh
+```
+
+GitHub chứa mã nguồn, không chứa bộ `dulieumau`, database backup, TIFF,
+`.env`, môi trường Python hoặc `node_modules`. Đọc thêm `dulieumau/HDSD.txt`.
+Các đường dẫn bên dưới là ví dụ cho máy mới, không yêu cầu máy cũ đổi thư mục.
+
+## 3. Khôi phục database
+
+Trong pgAdmin:
+
+1. Kết nối PostgreSQL trên `localhost:5432`.
+2. Tạo database mới tên `ptn`; dùng tài khoản có quyền khôi phục database
+   và cài extension PostGIS. Nếu cần, chạy `CREATE EXTENSION IF NOT EXISTS postgis;`
+   trong database mới.
+3. Chuột phải database `ptn` → Restore → chọn `C:\PTN\dulieumau\ptn.backup`.
+4. Khôi phục đủ **Pre-data, Data, Post-data**. Khi khác tài khoản máy cũ,
+   có thể bỏ khôi phục owner và privileges; dùng tài khoản đích làm chủ sở hữu.
+5. Kiểm tra log hoàn thành và xác nhận extension PostGIS hoạt động:
+
+```sql
+SELECT PostGIS_Full_Version();
+SELECT count(*) FROM public.song1net; -- 38773
+SELECT count(*) FROM public.song2net; -- 39902
+SELECT count(*) FROM public.vn_tinh;  -- 34
+SELECT count(*) FROM public.vn_xa;    -- 3321
+```
+
+Backup được tạo từ PostgreSQL 17.4, định dạng Custom. Không nhập lại
+Shapefile vào các bảng đã restore. Migration Django chỉ quản lý tài khoản
+và metadata; không tạo thay các bảng GIS từ Shapefile.
+
+Backup không chứa TIFF hoặc cấu hình/style GeoServer. Bảng `fast_alpha`
+trong backup còn 2.177 tham chiếu cũ, trong khi bộ chốt chỉ giữ 16 TIFF.
+Không dùng nguyên bảng đó làm chỉ mục cho bộ ảnh mới; xem bước 6.
+
+## 4. Cấu hình và cài backend
+
+Tại `C:\PTN\ptn`:
+
+```powershell
+python -m venv backend/.venv
+.\backend\.venv\Scripts\python.exe -m pip install -r backend/requirements.txt
+Copy-Item .env.example .env
+```
+
+Mở `.env`, đặt cấu hình của máy mới. Ví dụ:
+
+```dotenv
+DJANGO_SECRET_KEY=thay-bang-khoa-ngau-nhien-rieng-cua-may-moi
+DJANGO_DEBUG=True
+DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1
+CORS_ALLOWED_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
+POSTGRES_DB=ptn
+POSTGRES_USER=postgres
+POSTGRES_PASSWORD=mat-khau-postgresql-tren-may-moi
+POSTGRES_HOST=localhost
+POSTGRES_PORT=5432
+GEOSERVER_ADMIN_USER=tai-khoan-quan-tri-geoserver
+GEOSERVER_ADMIN_PASSWORD=mat-khau-geoserver-tren-may-moi
+GEOSERVER_WORKSPACE=ptn
+GEOSERVER_REST_URL=http://localhost:8080/geoserver/rest
+GEOSERVER_PROXY_BASE_URL=http://localhost:8080/geoserver
+```
+
+Thay các giá trị ví dụ bằng thông tin thực tế. Có thể tạo khóa Django bằng:
+
+```powershell
+.\backend\.venv\Scripts\python.exe -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"
+```
+
+Sau khi cấu hình đúng database đã restore:
+
+```powershell
+.\backend\.venv\Scripts\python.exe backend/manage.py migrate
+.\backend\.venv\Scripts\python.exe backend/manage.py check
+.\backend\.venv\Scripts\python.exe backend/manage.py createsuperuser
+```
+
+Tạo superuser riêng để đăng nhập và thực hiện CRUD. Nếu tên đã có trong
+backup thì chọn tên mới. Không cần biết mật khẩu tài khoản máy cũ.
+Chạy migration bình thường, không dùng `--fake` hoặc xóa lịch sử migration.
+
+## 5. Xuất bản vector trên GeoServer
+
+1. Khởi động GeoServer, mở `http://localhost:8080/geoserver` và đăng nhập.
+2. Tạo workspace `ptn`, namespace URI ví dụ `http://ptn.local`.
+3. Tạo PostGIS Store tên `ptn`: host `localhost`, port `5432`, database `ptn`,
+   schema `public`; nhập tài khoản PostgreSQL có quyền đọc dữ liệu.
+4. Publish đúng 12 bảng, giữ nguyên tên layer:
+   `nenbien`, `nuocngoai`, `vn_tinh`, `vn_xa`, `dao`, `tthc`, `qlo`,
+   `tinhlo`, `duongsat`, `song1net`, `song2net`, `duongbobien`.
+5. Đặt SRS `EPSG:4326`, tính native bounds và lat/lon bounds cho từng lớp.
+6. Trong Styles, tạo 12 style tại workspace `ptn`, tên `bdcd_<tên_lớp>`;
+   nạp SLD tương ứng từ `dulieumau/styles/`, Validate rồi Save.
+7. Gán từng style làm Default Style của lớp tương ứng.
+8. Bật dịch vụ WMS/WFS và cho phép đọc các lớp để frontend lấy bản đồ,
+   metadata và feature. Không cần bật giao dịch WFS-T.
+
+Ví dụ: `ptn:song1net` dùng style `ptn:bdcd_song1net`.
+Không publish bảng chỉ mục `fast_alpha` như một lớp vector nghiệp vụ.
+Hai lớp sông dùng các trường OSM mới; cấu hình backend/frontend đã đồng bộ.
+
+## 6. Xuất bản raster từ bộ chốt
+
+### Ảnh vệ tinh: tạo lại mosaic cho 16 TIFF
+
+1. Tạo **ImageMosaic Store** trong workspace `ptn`, tên `anh25k`.
+2. Trỏ đến thư mục `C:/PTN/dulieumau/Raster/VeTinh` và để GeoServer
+   tạo chỉ mục mới từ 16 TIFF. Tài khoản chạy GeoServer cần đọc TIFF và
+   có quyền ghi thư mục để tạo chỉ mục. Không nạp bảng 2.177 mảnh trong backup.
+3. Đặt tên coverage/layer là `fast_alpha`, SRS `EPSG:4326`;
+   tính lại bounding box rồi publish.
+4. Gán style raster RGB phù hợp; kiểm tra Layer Preview có ảnh và nền
+   ngoài vùng dữ liệu trong suốt.
+
+Nếu GeoServer tự tạo coverage mang tên khác theo tên thư mục, đổi tên
+khi publish để WMS nhận `ptn:fast_alpha`; kiểm tra cả native coverage name
+và tên layer khi đồng bộ metadata.
+
+### DEM Việt Nam
+
+1. Tạo GeoTIFF Store `demvn` trong workspace `ptn`.
+2. Chọn `C:/PTN/dulieumau/Raster/DEM/DEMVN/SRTM_30_VN_UTM.tif`.
+3. Publish layer `SRTM_30_VN_UTM`, SRS `EPSG:32648`, tính bounds.
+4. Chọn style raster/DEM phù hợp. Bộ mẫu chưa đóng gói style raster;
+   có thể dùng style raster mặc định để kiểm tra rồi thiết lập thang màu DEM.
+   Không bắt buộc cài GeoServer CSS nếu dùng SLD.
+
+### Ảnh hàng không, bản đồ và 8 DEM tỉnh
+
+Publish từng TIFF bằng GeoTIFF Store, giữ CRS gốc theo `HDSD.txt`.
+Không gán EPSG:4326 cho mọi TIFF. Đặt tên store/layer rõ ràng, không dấu,
+không khoảng trắng. Ví dụ file `aerial .tif` vẫn được giữ nguyên nhưng
+có thể xuất bản thành layer `aerial`.
+
+Hai lớp `fast_alpha` và `SRTM_30_VN_UTM` đã có metadata ban đầu.
+Sau khi backend/frontend chạy, bật lớp, đăng nhập admin, vào công cụ
+**Sửa raster** và bấm cập nhật metadata khi chưa chọn tệp preview để
+đọc lại từ GeoServer. Thực hiện lại với mosaic để bỏ phạm vi/kích thước cũ.
+
+Với lớp publish thủ công chưa có trong danh sách, đăng ký metadata trước.
+Ví dụ cho layer/store `aerial`, mở Django shell tại gốc repository:
+
+```powershell
+.\backend\.venv\Scripts\python.exe backend/manage.py shell
+```
+
+Nhập Python:
+
+```python
+from layers.models import RasterMetadata
+RasterMetadata.objects.update_or_create(
+    name="aerial",
+    defaults={
+        "title": "Ảnh hàng không",
+        "presentation_type": "aerial",
+        "technical_metadata": {"coverage_store": "aerial"},
+    },
+)
+exit()
+```
+
+Tải lại PTN, bật lớp vừa đăng ký, vào **Sửa raster** và cập nhật metadata
+từ GeoServer như trên. Với lớp khác, thay tên layer, store và nhóm phù hợp:
+`satellite`, `aerial`, `dem`, `thematic`. Không ghi đè metadata lớp đã có
+bằng ví dụ này; chỉ dùng để đăng ký lớp mới đã publish thành công.
+
+SRTM gần 3 GB vượt giới hạn upload 1 GiB của ứng dụng: publish trực tiếp
+GeoServer, sau đó đồng bộ metadata; không tải lại qua biểu mẫu upload.
+Giữ các TIFF tại đường dẫn đã publish. Chỉ chép file vào `dulieumau`
+không tự đăng ký layer trên GeoServer hay trong ứng dụng.
+
+## 7. Cài frontend và chạy chương trình
+
+Tại `C:\PTN\ptn\frontend`:
+
+```powershell
+npm ci
+npm run build
+npm run dev
+```
+
+Mở terminal thứ hai tại `C:\PTN\ptn`:
+
+```powershell
+.\backend\.venv\Scripts\python.exe backend/manage.py runserver
+```
+
+Giữ PostgreSQL, GeoServer và cả hai terminal hoạt động. Mở
+`http://localhost:5173`, đăng nhập bằng superuser đã tạo.
+
+| Dịch vụ | Cổng |
+| --- | --- |
+| Vite/frontend | 5173 |
+| Django/backend | 8000 |
+| GeoServer | 8080 |
+| PostgreSQL | 5432 |
+
+Vite chuyển tiếp `/api` tới Django, `/geoserver` tới GeoServer.
+Nếu cần truy cập GeoServer trực tiếp từ trình duyệt, cấu hình CORS cho
+`http://localhost:5173` và `http://127.0.0.1:5173` theo phiên bản GeoServer.
+Hai origin này cũng phải có trong `.env` của Django.
+
+Không mở thêm phiên cùng cổng hoặc dừng tiến trình khác để giải phóng cổng
+khi chưa xác định nó thuộc ứng dụng nào. Đóng terminal hoặc Ctrl+C sẽ dừng
+server tương ứng. `CI=true` của Vite tránh thoát do stdin đóng và tắt phím tắt
+terminal; không bảo vệ được tiến trình khi bị dừng từ bên ngoài.
+
+## 8. Kiểm tra sau cài đặt
+
+- `http://localhost:8000/api/health/`: trả JSON trạng thái `ok`.
+- `http://localhost:5173`: hiện giao diện PTN.
+- Layer Preview GeoServer: thử 12 vector, mosaic 16 ảnh và DEM.
+- WFS: thử URL bên dưới; phải trả GeoJSON có trường `name`, `osm_id`,
+  `code`, `fclass`, `width`, không phải các trường `ten`, `chdai`, `tyle` cũ.
+
+```text
+http://localhost:8080/geoserver/ptn/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=ptn:song1net&count=1&outputFormat=application/json
+```
+
+Trên PTN, bật đúng nhóm/lớp rồi thử tra cứu, bảng thuộc tính, tìm kiếm,
+trình bày, cấu hình khoảng zoom, đo đạc và xem giá trị raster.
+Chỉ thử thêm/sửa/xóa trên đối tượng thử do bạn tạo và dọn sau khi kiểm tra.
+Nếu không thấy lớp trong công cụ, kiểm tra layer đã bật và metadata đúng nhóm.
+
+Lỗi thường gặp:
+
+- Mất toàn bộ trang: kiểm tra Vite 5173 còn chạy không.
+- API không kết nối: kiểm tra Django 8000, `.env`, database và đăng nhập.
+- WMS trả lỗi style: kiểm tra đủ `ptn:bdcd_<tên_lớp>` và Default Style.
+- Có metadata nhưng không có ảnh: kiểm tra GeoServer, đường dẫn TIFF,
+  quyền đọc file, bounding box và chỉ mục 16 ảnh.
+- Raster lệch vị trí: kiểm tra CRS gốc và phép chuyển hệ; không đổi nhãn CRS tùy ý.
+- DEM có vùng trống: kiểm tra NoData; bộ mẫu không cam kết mọi vùng đều có cao độ.
+
+Đây là hướng dẫn triển khai; chưa được thử trọn quy trình trên một máy sạch.
+
+## 9. Bảo trì mã nguồn
+
+- `backend/layers/vector.py`: danh sách bảng/cột CRUD được phép.
+- `backend/layers/raster.py`: quản lý raster, GeoServer và metadata.
+- `frontend/src/map/map.js`: cấu hình layer, WMS/WFS và khởi tạo bản đồ.
+- `frontend/src/main.js`: nối menu với công cụ.
+- `frontend/src/tool/dataManagement/`: tìm kiếm, bảng dữ liệu, CRUD vector/raster.
+- `frontend/src/tool/mapConfiguration/`: cấu hình và quản lý người dùng.
+- `frontend/src/tool/otherTools/`: panel, tra cứu, đo đạc, tài khoản và hỗ trợ.
+- `frontend/src/tool/vectorDisplay/`, `rasterDisplay/`: các nhóm hiển thị.
+
+Kiểm tra khi sửa code:
+
+```powershell
+.\backend\.venv\Scripts\python.exe backend/manage.py check
+.\backend\.venv\Scripts\python.exe backend/manage.py test layers.tests.VectorValidationTests
+Set-Location frontend
+npm run build
+```
+
+Cấu hình trình bày/khung nhìn lưu trong trình duyệt, không tự ghi lên GeoServer.
+“Quên mật khẩu” hiện có hướng dẫn, chưa gửi email đặt lại mật khẩu.
+Không commit `.env`, database backup hoặc dữ liệu riêng tư.

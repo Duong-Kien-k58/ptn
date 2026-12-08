@@ -40,7 +40,13 @@ export function createToolPanel({ id, title, content }) {
     if (!panel.classList.contains('shown') && panel.classList.contains('minimized')) {
       setMinimized(false)
     }
+    keepPanelInBounds(panel)
   }).observe(panel, { attributes: true, attributeFilter: ['class'] })
+  // Cửa sổ, vùng bản đồ hoặc kích thước popup đổi đều phải giới hạn lại vị trí.
+  const resizeObserver = new ResizeObserver(() => keepPanelInBounds(panel))
+  resizeObserver.observe(panel)
+  const container = panel.closest('.map-panel')
+  if (container) resizeObserver.observe(container)
   panel.querySelector('[data-panel-close]').addEventListener('click', () => {
     // Ẩn panel và phát sự kiện để chức năng gọi dọn trạng thái.
     panel.classList.remove('shown')
@@ -63,6 +69,15 @@ export function showToolPanel(panel) {
   highestPanelZIndex += 1
   panel.style.zIndex = highestPanelZIndex
   panel.classList.add('shown')
+  keepPanelInBounds(panel)
+}
+
+function keepPanelInBounds(panel) {
+  if (!panel.classList.contains('shown') || !panel.offsetWidth || !panel.offsetHeight) return
+  const position = clampPanelPosition(panel, panel.offsetLeft, panel.offsetTop)
+  panel.style.left = `${position.left}px`
+  panel.style.top = `${position.top}px`
+  panel.style.right = 'auto'
 }
 
 function positionKey(panel) {

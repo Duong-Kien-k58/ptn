@@ -206,18 +206,21 @@ export const MAP_LAYER_CONFIGS = [
     id: 'song1net', title: 'Sông một nét',
     group: 'ThuyVan', type: 'LineString', visible: true,
     fields: [
-      { id: 'ten', label: 'Tên sông' },
-      { id: 'chdai', label: 'Chiều dài' },
-      { id: 'tyle', label: 'Tỷ lệ' },
+      { id: 'name', label: 'Tên sông' },
+      { id: 'fclass', label: 'Phân loại' },
+      { id: 'code', label: 'Mã loại' },
+      { id: 'width', label: 'Chiều rộng' },
+      { id: 'osm_id', label: 'Mã OSM' },
     ],
   },
   {
     id: 'song2net', title: 'Sông hai nét',
     group: 'ThuyVan', type: 'Polygon', visible: true,
     fields: [
-      { id: 'ma_tinh', label: 'Mã tỉnh' },
-      { id: 'ten_tinh', label: 'Tên tỉnh' },
-      { id: 'dtich_km2', label: 'Diện tích tỉnh (km²)' },
+      { id: 'name', label: 'Tên mặt nước' },
+      { id: 'fclass', label: 'Phân loại' },
+      { id: 'code', label: 'Mã loại' },
+      { id: 'osm_id', label: 'Mã OSM' },
     ],
   },
   {
